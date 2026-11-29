@@ -16,10 +16,13 @@ The fritzing MCP edits Fritzing 0.9.6 sketches on the workbench server and rende
 
 ## Workflow
 
-1. `search_parts` -> `get_part` (connector ids, names, properties, which views exist) -> `add_part`. Use connector ids (`connector0`) when names repeat. A missing part: `import_part` a `.fzpz`.
+1. `search_parts` -> `get_part` (connector ids, names, properties, which views exist) -> `add_part`. Use connector ids (`connector0`) when names repeat. A common part number the library lacks (2N2222, BC547, 1N4001, LM7805) finds the generic part with an `alias` note: check the pin order it states and set the part number property. A missing part: `import_part` a `.fzpz`.
 2. **Place parts first, wires second.** `move_part` / `place_near` / `align_parts` (grid 2.54 mm in breadboard and schematic), then `connect`. Align the pins a wire joins so the wire has no jog.
+   - **Plan the pin order before placing.** Compare the order of a module's pins with the order of the board pins they go to: if they run opposite ways, every wire after the first crosses the others. Put the module where the orders agree, or rotate it, before drawing anything. Pins that point down are reached from below; a wire coming from above runs over the part.
+   - **Positions** are the top-left of the part as drawn, after rotation: the box `check_layout` reports. A rotation alone keeps that corner where it was.
+   - **Line pins up by the pin, not the box:** `move_part part=R2 connector=connector1 x=.. y=..` puts that pin's wire point on (x, y) (rotation first, if given). Take the target from the other pin's `end_x_mm` / `end_y_mm` in `check_layout`.
 3. Draw in **every view you care about**: a wire exists only in the view it was drawn in. `get_wiring` warns when a connection is in one view and not the other.
-4. `connect style=orthogonal` for horizontal/vertical wires; pass `via` waypoints when the router fails or you want a specific path.
+4. `connect style=orthogonal` for horizontal/vertical wires; pass `via` waypoints when the router fails or you want a specific path. The router tries lanes beside existing wires and routes around groups of parts, and avoids running alongside other nets, but it still routes one wire at a time: for many wires out of one side of a board, connect the outermost pin first, or give `via` one lane (2.54 mm) apart. When it refuses, the error lists its best try's waypoints: adjust those and pass them as `via`. `connect` only joins parts, not wires: to join a run, end the new wire on a pin of that net.
 5. `render=false` on intermediate edits, render on the last one: every render costs a few seconds.
 6. Check, in this order, and only then look at a picture:
    - `check_circuit`: electrical sense by pin names (supply shorted to ground, 5 V joined to 3.3 V, part with no ground, LED straight across the supply, boot pins in use).
@@ -44,8 +47,12 @@ The fritzing MCP edits Fritzing 0.9.6 sketches on the workbench server and rende
 ## Layout lessons
 
 - `reroute_wire` / `tidy_view` keep old bends: after moving parts a lot, `remove` the wire chain and `connect` again rather than rerouting on top of stale waypoints.
-- Waypoints must use the real pin coordinates from `check_layout` (pins list), or the last segment comes out a hair diagonal (`orthogonal_pct` below 100).
+- Waypoints next to a pin take its `end_x_mm` / `end_y_mm` from `check_layout` (where the wire attaches), not the pin area's `x_mm` / `y_mm`, or the last segment comes out a hair diagonal (`orthogonal_pct` below 100).
 - A three-leg part (transistor) forces one crossing for its middle pin: drop the middle pin's wire below the legs first and cross the neighbour once at 90 degrees.
+- Schematic supplies: when 5V / 3V3 / GND all leave from one side of a board symbol, route them around the outside in separate lanes (one above the board, one below), connecting the outermost pin first or giving `via`, rather than through the middle where the signals run.
+- Ground symbols, power symbols and net labels can't be placed with `add_part` (Fritzing draws them itself). In a sketch that already has them (drawn in Fritzing desktop), symbols of the same kind and name count as one net in `describe_sketch`, `check_circuit` and `get_wiring`.
+- Breadboard view without a breadboard (hand-wired builds): give each board pin its own row out to the side, and run verticals from those rows to the module pins; crossings at right angles between different colours are fine.
+- A part's physical size (for an enclosure): `get_part` gives `sizes` per view in mm and, for pcb, `outline_mm` with `outline_from` (where it was found; a `silkscreen` outline is a best guess, check it against the real board).
 - `part_image` takes a `module_id`, not a part title, to see a part on its own.
 
 ## Parts with broken art

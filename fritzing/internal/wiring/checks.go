@@ -40,9 +40,14 @@ func warnings(in Input, nm *namer, byView map[string][]vnet, wires map[string][]
 				continue
 			}
 			for _, n := range byView[a] {
-				// pins of this net grouped by the net they are in in the other view
+				// pins of this net grouped by the net they are in in the other view. A symbol pin
+				// is no part of the comparison: a ground symbol drawn in the schematic only is not
+				// a mismatch, while the joins it makes still count in the other view's net.
 				groups := map[int][]string{}
 				for _, p := range n.pins {
+					if nm.isSymbol(p) {
+						continue
+					}
 					g, ok := conn[b][p]
 					if !ok {
 						g = -1 - len(groups) // each unconnected pin on its own
@@ -111,7 +116,7 @@ func warnings(in Input, nm *namer, byView map[string][]vnet, wires map[string][]
 		if !used {
 			out = append(out, Warning{Level: "warn", Kind: "unconnected", Text: p.Title + " has no connections in any view"})
 		}
-		if f := nm.load(p.ModuleID); f != nil {
+		if f := nm.load(p.ModuleID); f != nil && !nm.isSymbolTitle(p.Title) {
 			for _, v := range compare {
 				if _, ok := p.Positions[v]; !ok && f.Image(v) != "" {
 					out = append(out, Warning{Level: "info", Kind: "missing-in-view", Text: fmt.Sprintf("%s is not in the %s view", p.Title, v)})

@@ -469,15 +469,42 @@ func (a *App) SearchParts(q parts.Query) ([]parts.Hit, error) {
 	return out, nil
 }
 
-// GetPart looks a part up among the imported parts and Fritzing's library.
+// GetPart looks a part up among the imported parts and Fritzing's library, with the physical size
+// of each view's artwork (and the board outline for pcb).
 func (a *App) GetPart(moduleID string) (*parts.Part, error) {
+	var p *parts.Part
+	var err error
 	if a.Users.Has(moduleID) {
-		return a.Users.Get(moduleID)
-	}
-	if a.Catalog == nil {
+		p, err = a.Users.Get(moduleID)
+	} else if a.Catalog == nil {
 		return nil, errNoCatalog
+	} else {
+		p, err = a.Catalog.Get(moduleID)
 	}
-	return a.Catalog.Get(moduleID)
+	if err != nil {
+		return nil, err
+	}
+	p.Sizes = a.partSizes(moduleID, p.Views)
+	return p, nil
+}
+
+// partSizes reads the artwork of each view and returns its size. A view whose artwork cannot be
+// read is left out rather than failing the lookup.
+func (a *App) partSizes(moduleID string, views []string) map[string]parts.ViewSize {
+	var sizes map[string]parts.ViewSize
+	for _, v := range views {
+		svg, err := a.PartSVG(moduleID, v)
+		if err != nil {
+			continue
+		}
+		if sz, ok := sketch.ArtworkSize(svg, v == parts.PCB); ok {
+			if sizes == nil {
+				sizes = map[string]parts.ViewSize{}
+			}
+			sizes[v] = sz
+		}
+	}
+	return sizes
 }
 
 func (a *App) PartSVG(moduleID, view string) ([]byte, error) {
@@ -557,9 +584,9 @@ func (a *App) DeleteImportedPart(moduleID string, force bool) error {
 	return a.Users.Delete(moduleID)
 }
 
-// bundleFiles are a project's files plus the files of the imported parts its sketch uses, which
-// is what Fritzing needs in the .fzz to know those parts.
-func (a *App) bundleFiles(name string) ([]project.File, error) {
+// collectBundle is a project's files plus the files of the imported parts its sketch uses, which
+// is what Fritzing needs in the .fzz to know those parts. bundleFiles (bundle.go) adjusts them.
+func (a *App) collectBundle(name string) ([]project.File, error) {
 	all, err := a.Store.Files(name)
 	if err != nil {
 		return nil, err

@@ -122,6 +122,66 @@ type namer struct {
 	fzp   map[string]*parts.FZP
 	pins  map[string]map[string]pinInfo // module -> connector id -> info
 	title map[string]string             // part title -> module
+	// Schematic symbols are named from the sketch, not the library: their artwork files are built
+	// into Fritzing, so the library has no definition for them.
+	sym  map[string]string // symbol title -> its display name ("GND", `VCC (net label)`, "5 V (power)")
+	rail map[string]string // power symbol or label title -> rail name ("5 V", "3.3 V", "VCC")
+}
+
+// newNamer indexes the parts of a sketch for naming.
+func newNamer(res sketch.Resolver, ps []sketch.PartInfo) *namer {
+	nm := &namer{res: res, fzp: map[string]*parts.FZP{}, pins: map[string]map[string]pinInfo{}, title: map[string]string{},
+		sym: map[string]string{}, rail: map[string]string{}}
+	for _, p := range ps {
+		nm.title[p.Title] = p.ModuleID
+		kind := sketch.SymbolKind(p.ModuleID)
+		if kind == "" {
+			continue
+		}
+		v, _ := sketch.SymbolVoltage(p)
+		switch kind {
+		case sketch.SymbolGround:
+			nm.sym[p.Title] = "GND"
+		case sketch.SymbolNetLabel:
+			text := strings.TrimSpace(p.Properties["label"])
+			if text == "" {
+				text = "net label"
+			}
+			nm.sym[p.Title] = text + " (net label)"
+		default:
+			nm.sym[p.Title] = fmtVolts(v) + " (power)"
+			nm.rail[p.Title] = railName(v)
+		}
+	}
+	return nm
+}
+
+// fmtVolts is 5 -> "5 V", 3.3 -> "3.3 V".
+func fmtVolts(v float64) string { return strconv.FormatFloat(v, 'g', -1, 64) + " V" }
+
+// railName is the name a supply voltage has in the nets: the rails check_circuit knows, and
+// "VCC" for any other supply.
+func railName(v float64) string {
+	switch {
+	case v == 0:
+		return ""
+	case v == 5:
+		return "5 V"
+	case v == 3.3:
+		return "3.3 V"
+	}
+	return "VCC"
+}
+
+// isSymbol reports whether a pin belongs to a schematic symbol.
+func (n *namer) isSymbol(pin string) bool {
+	part, _, _ := strings.Cut(pin, ".")
+	return n.isSymbolTitle(part)
+}
+
+func (n *namer) isSymbolTitle(title string) bool {
+	_, ok := n.sym[title]
+	return ok
 }
 
 func (n *namer) load(module string) *parts.FZP {
@@ -177,6 +237,9 @@ func (n *namer) pinTable(module string) map[string]pinInfo {
 // label turns "Q1.connector1" into "Q1.B (base)".
 func (n *namer) label(pin string) string {
 	part, id, _ := strings.Cut(pin, ".")
+	if s, ok := n.sym[part]; ok {
+		return part + "." + s
+	}
 	if m, ok := n.title[part]; ok {
 		if pi, ok := n.pinTable(m)[id]; ok {
 			return part + "." + pi.label
@@ -188,6 +251,16 @@ func (n *namer) label(pin string) string {
 // short is the pin's bare name (for net naming): "GND", "5V".
 func (n *namer) short(pin string) string {
 	part, id, _ := strings.Cut(pin, ".")
+	if _, ok := n.sym[part]; ok {
+		// a ground symbol is GND, a supply symbol its rail; a net label names nothing by itself
+		if r := n.rail[part]; r != "" {
+			return r
+		}
+		if n.sym[part] == "GND" {
+			return "GND"
+		}
+		return ""
+	}
 	if m, ok := n.title[part]; ok {
 		if f := n.load(m); f != nil {
 			for _, c := range f.Connectors {
@@ -231,6 +304,20 @@ func netName(shorts []string) string {
 	return ""
 }
 
+// symbolName names a net after the schematic symbol that joined it: a net label's text, or a power
+// symbol's voltage ("5 V"). Ground symbols carry the name GND, which netName already finds.
+func symbolName(joins []sketch.SymbolJoin) string {
+	for _, j := range joins {
+		switch j.Kind {
+		case sketch.SymbolNetLabel:
+			return j.Name
+		case sketch.SymbolPower, sketch.SymbolPowerLabel:
+			return j.Name + " V"
+		}
+	}
+	return ""
+}
+
 // Build assembles the wiring description.
 func Build(in Input) Wiring {
 	view := in.View
@@ -244,16 +331,20 @@ func Build(in Input) Wiring {
 	}
 	w.Stale = strings.TrimSpace(in.Notes) != "" && in.NotesVersion != in.SketchVersion
 
-	nm := &namer{res: in.Res, fzp: map[string]*parts.FZP{}, pins: map[string]map[string]pinInfo{}, title: map[string]string{}}
-	for _, p := range in.Summary.Parts {
-		nm.title[p.Title] = p.ModuleID
-	}
+	nm := newNamer(in.Res, in.Summary.Parts)
 	skip := func(pin string) bool { // breadboard holes are not interesting
 		part, _, _ := strings.Cut(pin, ".")
 		return nm.isBreadboard(nm.title[part])
 	}
 
-	w.Parts = bom(in.Summary.Parts, nm)
+	// symbols are not parts to buy: they show up in the nets they name
+	var physical []sketch.PartInfo
+	for _, p := range in.Summary.Parts {
+		if !nm.isSymbolTitle(p.Title) {
+			physical = append(physical, p)
+		}
+	}
+	w.Parts = bom(physical, nm)
 
 	// wires by view, for colours and open ends
 	wires := map[string][]sketch.WireInfo{}
@@ -280,7 +371,11 @@ func Build(in Input) Wiring {
 			if len(pins) < 2 {
 				continue
 			}
-			list = append(list, vnet{pins: pins, name: netName(shorts)})
+			name := netName(shorts)
+			if name == "" {
+				name = symbolName(sn.Symbols)
+			}
+			list = append(list, vnet{pins: pins, name: name})
 		}
 		// number the unnamed ones
 		n := 0
@@ -329,7 +424,7 @@ func Build(in Input) Wiring {
 		}
 	}
 	for _, p := range in.Summary.Parts {
-		if skip(p.Title + ".") {
+		if skip(p.Title+".") || nm.isSymbolTitle(p.Title) {
 			continue
 		}
 		pp := PartPins{Part: p.Title}

@@ -34,9 +34,30 @@ var layerZ = map[string]float64{
 }
 
 type editor struct {
-	s   *Sketch
-	res Resolver
-	svg map[string]*SVGInfo
+	s    *Sketch
+	res  Resolver
+	svg  map[string]*SVGInfo
+	fzpc map[string]fzpEntry
+}
+
+// fzpEntry is one part definition as the resolver returned it.
+type fzpEntry struct {
+	f    *parts.FZP
+	path string
+	err  error
+}
+
+// fzp reads a part's definition once per editor: the resolver may read and parse the file each time.
+func (e *editor) fzp(module string) (*parts.FZP, string, error) {
+	if e.fzpc == nil {
+		e.fzpc = map[string]fzpEntry{}
+	}
+	if c, ok := e.fzpc[module]; ok {
+		return c.f, c.path, c.err
+	}
+	f, path, err := e.res.FZP(module)
+	e.fzpc[module] = fzpEntry{f, path, err}
+	return f, path, err
 }
 
 func (s *Sketch) editor(res Resolver) *editor {
@@ -59,11 +80,12 @@ func (e *editor) info(module, view string) *SVGInfo {
 	return out
 }
 
-// rotation builds the matrix Fritzing stores for turning a w×h item by deg about its centre.
-func rotation(deg, w, h float64) (m [6]float64, ok bool) {
+// rotMatrix builds the matrix Fritzing stores for turning a w×h item by deg (clockwise on screen)
+// about its centre. ok is false for no turn, when the item has no transform at all.
+func rotMatrix(deg, w, h float64) (m aff, ok bool) {
 	deg = math.Mod(deg, 360)
 	if deg == 0 {
-		return m, false
+		return identity, false
 	}
 	a := deg * math.Pi / 180
 	c, sn := math.Cos(a), math.Sin(a)
@@ -74,21 +96,43 @@ func rotation(deg, w, h float64) (m [6]float64, ok bool) {
 		sn = 0
 	}
 	cx, cy := w/2, h/2
-	return [6]float64{c, sn, -sn, c, cx - cx*c + cy*sn, cy - cx*sn - cy*c}, true
+	return aff{c, sn, -sn, c, cx - cx*c + cy*sn, cy - cx*sn - cy*c}, true
 }
 
-func setTransform(g *Node, deg, w, h float64) {
+// transformOf reads a geometry's transform (identity when it has none).
+func transformOf(g *Node) aff {
+	t := g.Child("transform")
+	if t == nil {
+		return identity
+	}
+	return aff{parseNum(t.Attr("m11")), parseNum(t.Attr("m12")), parseNum(t.Attr("m21")), parseNum(t.Attr("m22")), parseNum(t.Attr("m31")), parseNum(t.Attr("m32"))}
+}
+
+// boxOffset is the top-left corner of the artwork box as drawn, relative to the geometry's x, y,
+// for a w×h item with transform m. Fritzing's x, y is the unrotated origin, so a turned part's
+// drawn box starts somewhere else; moves and placements work with the drawn corner.
+func boxOffset(m aff, w, h float64) (float64, float64) {
+	b := aabb(m, 0, 0, w, h)
+	return b.x0, b.y0
+}
+
+// setMatrix replaces a geometry's transform by m (none when set is false).
+func setMatrix(g *Node, m aff, set bool) {
 	for _, c := range g.Kids("transform") {
 		g.Remove(c)
 	}
-	m, ok := rotation(deg, w, h)
-	if !ok {
+	if !set {
 		return
 	}
 	g.Add(El("transform",
 		"m11", num(m[0]), "m12", num(m[1]), "m13", "0",
 		"m21", num(m[2]), "m22", num(m[3]), "m23", "0",
 		"m31", num(m[4]), "m32", num(m[5]), "m33", "1"))
+}
+
+func setTransform(g *Node, deg, w, h float64) {
+	m, ok := rotMatrix(deg, w, h)
+	setMatrix(g, m, ok)
 }
 
 // nextFreeX is the right edge of everything placed in a view, in px.
@@ -160,18 +204,26 @@ func (s *Sketch) AddPart(res Resolver, moduleID string, o AddOptions) (string, e
 			continue
 		}
 		n++
-		var x, y float64
+		var x, y float64 // the drawn top-left corner, scene px
 		if p, ok := o.Position[v]; ok {
 			x, y = mmToPx(p.X), mmToPx(p.Y)
 		} else {
 			x, y = e.nextFreeX(v)
 		}
+		var m aff
+		var set bool
+		var w, h float64
+		if inf := e.info(f.ModuleID, v); inf != nil {
+			w, h = inf.W, inf.H
+			m, set = rotMatrix(o.Rotation, w, h)
+		} else {
+			m = identity
+		}
+		ox, oy := boxOffset(m, w, h)
 		z := layerZ[layer] + float64(idx%1000)*1e-5
 		vn := views.Add(El(viewElement(v), "layer", layer))
-		g := vn.Add(El("geometry", "z", num(z), "x", num(x), "y", num(y)))
-		if inf := e.info(f.ModuleID, v); inf != nil {
-			setTransform(g, o.Rotation, inf.W, inf.H)
-		}
+		g := vn.Add(El("geometry", "z", num(z), "x", num(x-ox), "y", num(y-oy)))
+		setMatrix(g, m, set)
 	}
 	if n == 0 {
 		return "", fmt.Errorf("part %s has no breadboard, schematic or pcb view", moduleID)
@@ -180,9 +232,23 @@ func (s *Sketch) AddPart(res Resolver, moduleID string, o AddOptions) (string, e
 	return title, nil
 }
 
-// Move changes where a part sits in one view (nil leaves a coordinate or the rotation as it is) and
-// drags the wires attached to it along.
+// MoveOptions places a part in one view. Without Connector, X and Y (mm) are the top-left corner of
+// the part's box as drawn, after rotation. With Connector they are where that connector's wire
+// attaches (the point connect uses). A nil value keeps the current coordinate. Rotate is absolute,
+// degrees clockwise; the rotation is applied first, so an anchored pin stays where it was asked.
+type MoveOptions struct {
+	X, Y      *float64
+	Rotate    *float64
+	Connector string
+}
+
+// Move is MoveTo with plain x, y and rotation.
 func (s *Sketch) Move(res Resolver, ref, view string, x, y, rotate *float64) error {
+	return s.MoveTo(res, ref, view, MoveOptions{X: x, Y: y, Rotate: rotate})
+}
+
+// MoveTo changes where a part sits in one view and drags the wires attached to it along.
+func (s *Sketch) MoveTo(res Resolver, ref, view string, o MoveOptions) error {
 	if !validView(view) {
 		return fmt.Errorf("unknown view %q (breadboard, schematic, pcb)", view)
 	}
@@ -199,19 +265,54 @@ func (s *Sketch) Move(res Resolver, ref, view string, x, y, rotate *float64) err
 	}
 	e := s.editor(res)
 	g := vn.Child("geometry")
-	if x != nil {
-		g.SetAttr("x", num(mmToPx(*x)))
+	inf := e.info(i.module, view)
+	var w, h float64
+	if inf != nil {
+		w, h = inf.W, inf.H
 	}
-	if y != nil {
-		g.SetAttr("y", num(mmToPx(*y)))
+	if o.Rotate != nil && inf == nil {
+		return fmt.Errorf("%s has no %s artwork to rotate", i.title, view)
 	}
-	if rotate != nil {
-		inf := e.info(i.module, view)
-		if inf == nil {
-			return fmt.Errorf("%s has no %s artwork to rotate", i.title, view)
+	// the transform before and after the turn; the geometry origin is then set so that the
+	// drawn box (or the anchored pin) lands where it was asked
+	old := transformOf(g)
+	now := old
+	if o.Rotate != nil {
+		var set bool
+		now, set = rotMatrix(*o.Rotate, w, h)
+		setMatrix(g, now, set)
+	}
+	gx, gy := parseNum(g.Attr("x")), parseNum(g.Attr("y"))
+	var nx, ny float64
+	if o.Connector == "" {
+		ox, oy := boxOffset(old, w, h)
+		tx, ty := gx+ox, gy+oy
+		if o.X != nil {
+			tx = mmToPx(*o.X)
 		}
-		setTransform(g, *rotate, inf.W, inf.H)
+		if o.Y != nil {
+			ty = mmToPx(*o.Y)
+		}
+		nox, noy := boxOffset(now, w, h)
+		nx, ny = tx-nox, ty-noy
+	} else {
+		sp, err := e.attachLocal(i, view, o.Connector)
+		if err != nil {
+			return err
+		}
+		cx, cy := old.apply(sp.lx, sp.ly)
+		tx, ty := gx+cx, gy+cy
+		if o.X != nil {
+			tx = mmToPx(*o.X)
+		}
+		if o.Y != nil {
+			ty = mmToPx(*o.Y)
+		}
+		lx, ly := now.apply(sp.lx, sp.ly)
+		nx, ny = tx-lx, ty-ly
 	}
+	g.SetAttr("x", num(nx))
+	g.SetAttr("y", num(ny))
 	e.relayoutWires(i, view)
 	return nil
 }
@@ -434,8 +535,10 @@ func (s *Sketch) Connect(res Resolver, view string, a, b Endpoint, o ConnectOpti
 	} else if o.Style != "" && o.Style != "straight" && o.Style != "orthogonal" {
 		return nil, fmt.Errorf("style must be straight or orthogonal")
 	}
-	if err := s.checkVia(res, view, via); err != nil {
-		return nil, err
+	if len(o.Via) > 0 { // planned routes are checked by the router itself (no bend on any pin)
+		if err := s.checkVia(res, view, via); err != nil {
+			return nil, err
+		}
 	}
 	pts := [][2]float64{{pa.x, pa.y}}
 	for _, v := range via {
@@ -512,23 +615,31 @@ type pinPoint struct {
 	layer     string
 }
 
-// pin finds where a connector of an instance sits in a view, in scene pixels.
-func (e *editor) pin(i inst, view, connector, wantLayer string) (pinPoint, error) {
+// pinSpot is a connector's attach point in the artwork's own px, before the part's transform.
+type pinSpot struct {
+	lx, ly    float64
+	connector string // the connector's id
+	layer     string
+}
+
+// pinLocal finds where a wire attaches to a connector in a view. wantLayer picks the pin on that
+// copper layer (the last one with it, as before); "" takes the first pin.
+func (e *editor) pinLocal(i inst, view, connector, wantLayer string) (pinSpot, error) {
 	vn := i.viewNode(view)
 	if vn == nil || vn.Child("geometry") == nil {
-		return pinPoint{}, fmt.Errorf("%s is not in the %s view", i.title, view)
+		return pinSpot{}, fmt.Errorf("%s is not in the %s view", i.title, view)
 	}
-	f, _, err := e.res.FZP(i.module)
+	f, _, err := e.fzp(i.module)
 	if err != nil {
-		return pinPoint{}, err
+		return pinSpot{}, err
 	}
 	c, err := f.Connector(connector)
 	if err != nil {
-		return pinPoint{}, err
+		return pinSpot{}, err
 	}
 	pins := c.Pins(view)
 	if len(pins) == 0 {
-		return pinPoint{}, fmt.Errorf("%s.%s has no %s connection point", i.title, c.ID, view)
+		return pinSpot{}, fmt.Errorf("%s.%s has no %s connection point", i.title, c.ID, view)
 	}
 	pick := pins[0]
 	for _, p := range pins {
@@ -537,23 +648,40 @@ func (e *editor) pin(i inst, view, connector, wantLayer string) (pinPoint, error
 		}
 	}
 	if wantLayer != "" && pick.Layer != wantLayer {
-		return pinPoint{}, fmt.Errorf("%s.%s has no copper on the %s layer; use the other side", i.title, c.ID, wantLayer)
+		return pinSpot{}, fmt.Errorf("%s.%s has no copper on the %s layer; use the other side", i.title, c.ID, wantLayer)
 	}
 	inf := e.info(i.module, view)
 	if inf == nil {
-		return pinPoint{}, fmt.Errorf("no %s artwork for %s, cannot place a wire on it", view, i.module)
+		return pinSpot{}, fmt.Errorf("no %s artwork for %s, cannot place a wire on it", view, i.module)
 	}
 	lx, ly, ok := inf.Pin(pick.SvgID, pick.TerminalID, pick.LegID)
 	if !ok {
-		return pinPoint{}, fmt.Errorf("connector %s of %s not found in its %s artwork", c.ID, i.module, view)
+		return pinSpot{}, fmt.Errorf("connector %s of %s not found in its %s artwork", c.ID, i.module, view)
 	}
-	g := vn.Child("geometry")
+	return pinSpot{lx: lx, ly: ly, connector: c.ID, layer: pick.Layer}, nil
+}
+
+// attachLocal is the attach point a connector gets when a view has no layer to choose: the copper
+// bottom (copper0) on a PCB, as connect does by default, else the first pin.
+func (e *editor) attachLocal(i inst, view, connector string) (pinSpot, error) {
+	if view == parts.PCB {
+		if sp, err := e.pinLocal(i, view, connector, "copper0"); err == nil {
+			return sp, nil
+		}
+	}
+	return e.pinLocal(i, view, connector, "")
+}
+
+// pin finds where a connector of an instance sits in a view, in scene pixels.
+func (e *editor) pin(i inst, view, connector, wantLayer string) (pinPoint, error) {
+	sp, err := e.pinLocal(i, view, connector, wantLayer)
+	if err != nil {
+		return pinPoint{}, err
+	}
+	g := i.viewNode(view).Child("geometry")
 	gx, gy := parseNum(g.Attr("x")), parseNum(g.Attr("y"))
-	if t := g.Child("transform"); t != nil {
-		m := aff{parseNum(t.Attr("m11")), parseNum(t.Attr("m12")), parseNum(t.Attr("m21")), parseNum(t.Attr("m22")), parseNum(t.Attr("m31")), parseNum(t.Attr("m32"))}
-		lx, ly = m.apply(lx, ly)
-	}
-	return pinPoint{x: gx + lx, y: gy + ly, connector: c.ID, layer: pick.Layer}, nil
+	lx, ly := transformOf(g).apply(sp.lx, sp.ly)
+	return pinPoint{x: gx + lx, y: gy + ly, connector: sp.connector, layer: sp.layer}, nil
 }
 
 // relayoutWires moves the wire ends that are attached to part i in view onto its connectors.

@@ -62,12 +62,16 @@ type LayoutPart struct {
 	Pins  map[string]LayoutPin `json:"pins"` // by pin name (id when unnamed)
 }
 
-// LayoutPin is a pin's area: centre and size.
+// LayoutPin is a pin's area (x_mm, y_mm is its centre, w_mm and h_mm its size) and the point where
+// a wire attaches to it (end_x_mm, end_y_mm: what connect uses, so waypoints taken from here meet
+// the pin exactly). The attach point is the area's centre when the artwork has no terminal point.
 type LayoutPin struct {
-	X float64 `json:"x_mm"`
-	Y float64 `json:"y_mm"`
-	W float64 `json:"w_mm"`
-	H float64 `json:"h_mm"`
+	X    float64 `json:"x_mm"`
+	Y    float64 `json:"y_mm"`
+	W    float64 `json:"w_mm"`
+	H    float64 `json:"h_mm"`
+	EndX float64 `json:"end_x_mm"`
+	EndY float64 `json:"end_y_mm"`
 }
 
 // Errors and Warnings count the issues by level.
@@ -91,31 +95,37 @@ func (a rect) overlaps(b rect) bool {
 
 // hitBySegment reports whether the segment p-q passes through the rectangle.
 func (a rect) hitBySegment(px, py, qx, qy float64) bool {
-	// Liang–Barsky clipping
-	t0, t1 := 0.0, 1.0
+	t0, t1, ok := clipSegment(a, px, py, qx, qy)
+	return ok && t1-t0 > 1e-9
+}
+
+// clipSegment clips the segment p-q to the rectangle (Liang–Barsky): the range of t in [0, 1] whose
+// points lie inside, and whether there is any.
+func clipSegment(a rect, px, py, qx, qy float64) (t0, t1 float64, ok bool) {
+	t0, t1 = 0.0, 1.0
 	dx, dy := qx-px, qy-py
 	for _, c := range [4][2]float64{{-dx, px - a.x0}, {dx, a.x1 - px}, {-dy, py - a.y0}, {dy, a.y1 - py}} {
 		p, q := c[0], c[1]
 		if p == 0 {
 			if q < 0 {
-				return false
+				return 0, 0, false
 			}
 			continue
 		}
 		t := q / p
 		if p < 0 {
 			if t > t1 {
-				return false
+				return 0, 0, false
 			}
 			t0 = math.Max(t0, t)
 		} else {
 			if t < t0 {
-				return false
+				return 0, 0, false
 			}
 			t1 = math.Min(t1, t)
 		}
 	}
-	return t1-t0 > 1e-9
+	return t0, t1, true
 }
 
 type seg struct {
@@ -161,11 +171,7 @@ func (e *editor) placed(i inst, view string) (inf *SVGInfo, g *Node, m aff, ok b
 		return nil, nil, m, false
 	}
 	g = vn.Child("geometry")
-	m = identity
-	if t := g.Child("transform"); t != nil {
-		m = aff{parseNum(t.Attr("m11")), parseNum(t.Attr("m12")), parseNum(t.Attr("m21")), parseNum(t.Attr("m22")), parseNum(t.Attr("m31")), parseNum(t.Attr("m32"))}
-	}
-	m = mul(aff{1, 0, 0, 1, parseNum(g.Attr("x")), parseNum(g.Attr("y"))}, m)
+	m = mul(aff{1, 0, 0, 1, parseNum(g.Attr("x")), parseNum(g.Attr("y"))}, transformOf(g))
 	return inf, g, m, true
 }
 
@@ -183,7 +189,7 @@ func (e *editor) pinRect(i inst, view, connector string) (rect, bool) {
 	if !ok {
 		return rect{}, false
 	}
-	f, _, err := e.res.FZP(i.module)
+	f, _, err := e.fzp(i.module)
 	if err != nil {
 		return rect{}, false
 	}
@@ -192,14 +198,14 @@ func (e *editor) pinRect(i inst, view, connector string) (rect, bool) {
 		return rect{}, false
 	}
 	pins := c.Pins(view)
-	if len(pins) == 0 || pins[0].SvgID == "" {
+	if len(pins) == 0 || wirePin(pins, view).SvgID == "" {
 		return rect{}, false
 	}
 	// the connector's own element, plus the whole leg for bendable-leg parts (a wire over the leg
 	// is as bad as one over its tip)
 	var b box
 	found := false
-	for _, id := range []string{pins[0].SvgID, pins[0].LegID} {
+	for _, id := range []string{wirePin(pins, view).SvgID, wirePin(pins, view).LegID} {
 		if id == "" {
 			continue
 		}
@@ -217,12 +223,26 @@ func (e *editor) pinRect(i inst, view, connector string) (rect, bool) {
 
 func mm(px float64) float64 { return round2(pxToMM(px)) }
 
+// wirePin is the pin a wire attaches to by default: the last copper bottom pin on a PCB (what
+// pinLocal picks for copper0), else the first pin.
+func wirePin(pins []parts.Pin, view string) parts.Pin {
+	if view == parts.PCB {
+		for _, p := range pins {
+			if p.Layer == "copper0" {
+				return p
+			}
+		}
+	}
+	return pins[0]
+}
+
 // lpart is a part's placement in a view: artwork box and the area of every pin, scene px.
 type lpart struct {
 	in   inst
 	box  rect
 	base bool
 	pins map[string]rect // connector id -> area
+	ends map[string]pt   // connector id -> attach point (scene px), where a wire ends
 }
 
 // chain is a run of wires joined end to end (bends are ordinary wires whose ends are connected).
@@ -273,10 +293,17 @@ func (s *Sketch) model(res Resolver, view string) *lmodel {
 			continue
 		}
 		p := lpart{in: i, box: aabb(mt, 0, 0, inf.W, inf.H), base: isBase(i.module, i.title), pins: map[string]rect{}}
-		if f, _, err := res.FZP(i.module); err == nil {
+		if f, _, err := e.fzp(i.module); err == nil {
 			for _, c := range f.Connectors {
 				if r, ok := e.pinRect(i, view, c.ID); ok {
 					p.pins[c.ID] = r
+				}
+				if sp, err := e.attachLocal(i, view, c.ID); err == nil {
+					if p.ends == nil {
+						p.ends = map[string]pt{}
+					}
+					x, y := mt.apply(sp.lx, sp.ly)
+					p.ends[c.ID] = pt{x, y}
 				}
 			}
 		}
@@ -446,7 +473,12 @@ func (s *Sketch) CheckLayout(res Resolver, view string) LayoutReport {
 				if _, dup := lp.Pins[name]; dup {
 					name += " [" + c + "]"
 				}
-				lp.Pins[name] = LayoutPin{X: mm((r.x0 + r.x1) / 2), Y: mm((r.y0 + r.y1) / 2), W: mm(r.x1 - r.x0), H: mm(r.y1 - r.y0)}
+				lp2 := LayoutPin{X: mm((r.x0 + r.x1) / 2), Y: mm((r.y0 + r.y1) / 2), W: mm(r.x1 - r.x0), H: mm(r.y1 - r.y0)}
+				lp2.EndX, lp2.EndY = lp2.X, lp2.Y
+				if e, ok := p.ends[c]; ok {
+					lp2.EndX, lp2.EndY = mm(e[0]), mm(e[1])
+				}
+				lp.Pins[name] = lp2
 			}
 		}
 		rep.Parts = append(rep.Parts, lp)
@@ -638,19 +670,27 @@ func crossesBody(p lpart, w seg) bool {
 	if inner.x1 <= inner.x0 || inner.y1 <= inner.y0 {
 		return false
 	}
-	var pins []rect
-	for _, r := range p.pins {
-		pins = append(pins, r.grow(mmToPx(1.2)))
+	t0, t1, ok := clipSegment(inner, w.x1, w.y1, w.x2, w.y2)
+	if !ok {
+		return false
 	}
 	l := w.length()
-	n := int(l/mmToPx(0.25)) + 1
+	inLen := (t1 - t0) * l // the part of the wire inside the body, px
+	if inLen <= mmToPx(1) {
+		return false
+	}
+	var pins []rect
+	for _, r := range p.pins {
+		if r.grow(mmToPx(1.2)).hitBySegment(w.x1, w.y1, w.x2, w.y2) {
+			pins = append(pins, r.grow(mmToPx(1.2)))
+		}
+	}
+	// sample the inside stretch every 0.25 mm; a sample near a pin of this part does not count
+	n := int(inLen/mmToPx(0.25)) + 1
 	inside := 0
 	for k := 0; k <= n; k++ {
-		t := float64(k) / float64(n)
+		t := t0 + (t1-t0)*float64(k)/float64(n)
 		x, y := w.x1+t*(w.x2-w.x1), w.y1+t*(w.y2-w.y1)
-		if x <= inner.x0 || x >= inner.x1 || y <= inner.y0 || y >= inner.y1 {
-			continue
-		}
 		near := false
 		for _, r := range pins {
 			if x >= r.x0 && x <= r.x1 && y >= r.y0 && y <= r.y1 {
@@ -662,7 +702,7 @@ func crossesBody(p lpart, w seg) bool {
 			inside++
 		}
 	}
-	return float64(inside)*l/float64(n) > mmToPx(1)
+	return float64(inside)*inLen/float64(n) > mmToPx(1)
 }
 
 // tidiness is 0-100, 100 for a clean drawing: 20 per error, 10 per warning (PCB crossing,

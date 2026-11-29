@@ -55,6 +55,9 @@ type Hit struct {
 	Obsolete    bool              `json:"obsolete,omitempty"`
 	// Source is "library" (Fritzing's own parts) or "user" (imported with import_part).
 	Source string `json:"source,omitempty"`
+	// Alias is set when the part was found through a part number (2N2222) that the library does not
+	// have: the part is the generic one that stands in for it.
+	Alias string `json:"alias,omitempty"`
 }
 
 // Query is a parts search. Every word of Text has to match somewhere (title, label, description,
@@ -79,15 +82,24 @@ func (c *Catalog) Search(q Query) ([]Hit, error) {
 	var where []string
 	var args []any
 	words := strings.Fields(strings.ToLower(q.Text))
+	aliasFor := map[string]Alias{} // generic part -> the part number a query word stands for
 	for _, w := range words {
 		like := "%" + escapeLike(w) + "%"
-		where = append(where, `(lower(p.title) LIKE ? ESCAPE '\' OR lower(p.label) LIKE ? ESCAPE '\' OR lower(p.description) LIKE ? ESCAPE '\'
+		cond := `(lower(p.title) LIKE ? ESCAPE '\' OR lower(p.label) LIKE ? ESCAPE '\' OR lower(p.description) LIKE ? ESCAPE '\'
 			OR lower(p.moduleID) LIKE ? ESCAPE '\' OR lower(p.family) LIKE ? ESCAPE '\'
 			OR EXISTS (SELECT 1 FROM tags t WHERE t.part_id = p.id AND lower(t.tag) LIKE ? ESCAPE '\')
-			OR EXISTS (SELECT 1 FROM properties pr WHERE pr.part_id = p.id AND pr.name <> 'part number' AND lower(pr.value) LIKE ? ESCAPE '\'))`)
+			OR EXISTS (SELECT 1 FROM properties pr WHERE pr.part_id = p.id AND pr.name <> 'part number' AND lower(pr.value) LIKE ? ESCAPE '\')`
+		var extra []any
+		if a, ok := LookupAlias(w); ok {
+			cond += ` OR p.moduleID = ?`
+			extra = append(extra, a.Target)
+			aliasFor[a.Target] = a
+		}
+		where = append(where, cond+`)`)
 		for i := 0; i < 7; i++ {
 			args = append(args, like)
 		}
+		args = append(args, extra...)
 	}
 	if q.Family != "" {
 		where = append(where, `lower(p.family) LIKE ? ESCAPE '\'`)
@@ -140,6 +152,10 @@ func (c *Catalog) Search(q Query) ([]Hit, error) {
 		h.Source = "library"
 		h.Obsolete = replaced != "" || strings.HasPrefix(h.Family, "//obsolete//")
 		h.Description = shorten(h.Description, 200)
+		if a, ok := aliasFor[h.ModuleID]; ok {
+			h.Alias = a.Number + " is not in the library: this is the generic " + a.Desc +
+				". If it is that part, set the \"part number\" property to " + a.Number + "."
+		}
 		out = append(out, h)
 		ids = append(ids, id)
 	}
@@ -197,6 +213,8 @@ type Part struct {
 	Buses [][]string `json:"buses,omitempty"`
 	// Views says which of breadboard, schematic and pcb the part has artwork for.
 	Views []string `json:"views"`
+	// Sizes is the physical size of each view's artwork (see ViewSize), where it could be read.
+	Sizes map[string]ViewSize `json:"sizes,omitempty"`
 }
 
 // Get returns a part by module id.
@@ -300,6 +318,11 @@ func (c *Catalog) FZP(moduleID string) (*FZP, string, error) {
 	p, err := c.Get(moduleID)
 	if err != nil {
 		return nil, "", err
+	}
+	if strings.HasPrefix(p.FZPPath, ":/") {
+		// ground, power and net label symbols (and wires) are compiled into Fritzing, which also
+		// draws their artwork at run time: there is no file to read pins from
+		return nil, "", fmt.Errorf("part %q is built into Fritzing (%s), which draws it itself; the workbench cannot place it", moduleID, p.FZPPath)
 	}
 	full, err := c.safe(p.FZPPath)
 	if err != nil {

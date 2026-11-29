@@ -195,14 +195,18 @@ type WireInfo struct {
 type Net struct {
 	View string   `json:"view"`
 	Pins []string `json:"pins"`
+	// Symbols are the schematic symbols that joined pins into this net (ground symbols, net labels,
+	// power symbols), empty when wires and part buses made it alone.
+	Symbols []SymbolJoin `json:"symbols,omitempty"`
 }
 
 // Summary is what is in a sketch.
 type Summary struct {
 	Parts []PartInfo `json:"parts"`
 	Wires []WireInfo `json:"wires"`
-	// Nets are the groups of pins joined by wires, direct contact (parts plugged into a breadboard)
-	// or a part's internal buses, per view. Only nets with two or more pins are listed.
+	// Nets are the groups of pins joined by wires, direct contact (parts plugged into a breadboard),
+	// a part's internal buses or the schematic symbols that name a net (ground, net labels, power
+	// symbols), per view. Only nets with two or more pins are listed.
 	Nets []Net `json:"nets"`
 }
 
@@ -211,6 +215,10 @@ type Summary struct {
 func (s *Sketch) Describe(res Resolver) Summary {
 	sum := Summary{Parts: []PartInfo{}, Wires: []WireInfo{}, Nets: []Net{}}
 	byIdx := s.byIndex()
+	var e *editor
+	if res != nil {
+		e = s.editor(res)
+	}
 	for _, i := range s.all() {
 		if i.isWire {
 			sum.Wires = append(sum.Wires, s.wireInfo(i, byIdx))
@@ -226,10 +234,19 @@ func (s *Sketch) Describe(res Resolver) Summary {
 		for _, v := range parts.Views {
 			if vn := i.viewNode(v); vn != nil {
 				if g := vn.Child("geometry"); g != nil {
-					pl := Placing{X: pxToMM(parseNum(g.Attr("x"))), Y: pxToMM(parseNum(g.Attr("y")))}
+					gx, gy := parseNum(g.Attr("x")), parseNum(g.Attr("y"))
+					var rot float64
 					if t := g.Child("transform"); t != nil {
-						pl.Rotation = math.Round(math.Atan2(parseNum(t.Attr("m12")), parseNum(t.Attr("m11")))*180/math.Pi*10) / 10
+						rot = math.Round(math.Atan2(parseNum(t.Attr("m12")), parseNum(t.Attr("m11")))*180/math.Pi*10) / 10
+						// report the drawn top-left, as check_layout and move_part use it
+						if e != nil {
+							if inf := e.info(i.module, v); inf != nil {
+								dx, dy := boxOffset(transformOf(g), inf.W, inf.H)
+								gx, gy = gx+dx, gy+dy
+							}
+						}
 					}
+					pl := Placing{X: pxToMM(gx), Y: pxToMM(gy), Rotation: rot}
 					pl.X, pl.Y = round2(pl.X), round2(pl.Y)
 					p.Positions[v] = pl
 				}
@@ -353,6 +370,30 @@ func (s *Sketch) nets(res Resolver, byIdx map[int]inst) []Net {
 			}
 		}
 	}
+	// schematic symbols (ground, net labels, power symbols) join the nets they name
+	symAnchor := map[string]key{}
+	symJoin := map[string]SymbolJoin{}
+	for _, i := range s.all() {
+		if i.isWire || i.viewNode(parts.Schematic) == nil {
+			continue
+		}
+		pk, join, ok := symbolJoinOf(PartInfo{ModuleID: i.module, Properties: i.properties()})
+		if !ok {
+			continue
+		}
+		k := key{parts.Schematic, i.title + ".connector0"}
+		find(k)
+		if a, seen := symAnchor[pk]; seen {
+			union(a, k)
+		} else {
+			symAnchor[pk], symJoin[pk] = k, join
+		}
+	}
+	symbolsOf := map[key][]SymbolJoin{} // by net root, after all unions
+	for pk, a := range symAnchor {
+		r := find(a)
+		symbolsOf[r] = append(symbolsOf[r], symJoin[pk])
+	}
 	groups := map[key][]string{}
 	for k := range parent {
 		name, _, _ := strings.Cut(k.pin, ".")
@@ -368,7 +409,14 @@ func (s *Sketch) nets(res Resolver, byIdx map[int]inst) []Net {
 			continue
 		}
 		sort.Strings(pins)
-		out = append(out, Net{View: r.view, Pins: pins})
+		joins := symbolsOf[r]
+		sort.Slice(joins, func(a, b int) bool {
+			if joins[a].Kind != joins[b].Kind {
+				return joins[a].Kind < joins[b].Kind
+			}
+			return joins[a].Name < joins[b].Name
+		})
+		out = append(out, Net{View: r.view, Pins: pins, Symbols: joins})
 	}
 	sort.Slice(out, func(a, b int) bool {
 		if out[a].View != out[b].View {

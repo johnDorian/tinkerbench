@@ -16,10 +16,7 @@ func Circuit(in Input, view string) []Warning {
 	if !parts.ValidView(view) {
 		view = parts.Breadboard
 	}
-	nm := &namer{res: in.Res, fzp: map[string]*parts.FZP{}, pins: map[string]map[string]pinInfo{}, title: map[string]string{}}
-	for _, p := range in.Summary.Parts {
-		nm.title[p.Title] = p.ModuleID
-	}
+	nm := newNamer(in.Res, in.Summary.Parts)
 	skip := func(part string) bool { return nm.isBreadboard(nm.title[part]) }
 
 	var nets [][]string // pins of every net, breadboard holes removed
@@ -79,7 +76,7 @@ func Circuit(in Input, view string) []Warning {
 
 	// parts that use the circuit but have no ground or no supply
 	for _, p := range in.Summary.Parts {
-		if skip(p.Title) {
+		if skip(p.Title) || nm.isSymbolTitle(p.Title) {
 			continue
 		}
 		f := nm.load(p.ModuleID)
@@ -121,7 +118,7 @@ func Circuit(in Input, view string) []Warning {
 	// an LED straight across the supply
 	for _, p := range in.Summary.Parts {
 		f := nm.load(p.ModuleID)
-		if f == nil || skip(p.Title) {
+		if f == nil || skip(p.Title) || nm.isSymbolTitle(p.Title) {
 			continue
 		}
 		var anode, cathode string
@@ -146,7 +143,7 @@ func Circuit(in Input, view string) []Warning {
 	// ESP8266 boot-strapping pins
 	for _, p := range in.Summary.Parts {
 		f := nm.load(p.ModuleID)
-		if f == nil || skip(p.Title) {
+		if f == nil || skip(p.Title) || nm.isSymbolTitle(p.Title) {
 			continue
 		}
 		mod := strings.ToLower(f.Title + " " + p.ModuleID)
@@ -179,6 +176,15 @@ const roleGround = "gnd"
 // role classifies a pin by its name: roleGround, a supply rail ("5 V", "3.3 V", "VCC", "VIN") or "".
 func (n *namer) role(pin string) string {
 	part, id, _ := strings.Cut(pin, ".")
+	if _, ok := n.sym[part]; ok {
+		switch {
+		case n.rail[part] != "":
+			return n.rail[part]
+		case n.sym[part] == "GND":
+			return roleGround
+		}
+		return ""
+	}
 	m, ok := n.title[part]
 	if !ok {
 		return ""
