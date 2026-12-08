@@ -48,8 +48,8 @@
     const p = await guard(() => api.project(current))
     if (p) {
       project = p
-      // coming back to a project that has notes lands on its wiring page
-      if (opened !== current) { opened = current; if (p.has_notes) view = 'wiring' }
+      // a project always opens on its breadboard drawing; the wiring page is one click away
+      if (opened !== current) { opened = current; view = 'breadboard' }
     }
   }
   function select(name) { current = name; location.hash = '/' + encodeURIComponent(name); draft = null; versions = []; loadProject() }

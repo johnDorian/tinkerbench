@@ -40,7 +40,7 @@ Every project has a **wiring** tab (and `get_wiring` / `GET /api/projects/{p}/wi
 - **Generated** from `sketch.fz` and the parts library each time, never stored: parts list with values (`1 kΩ`), connections table with human pin names (`Q1.B (base)`) and breadboard wire colours, nets named `GND` / `5 V` / `3.3 V` where obvious, pins in use per part, and warnings: a connection drawn in one view only ("wired in schematic only"), open wire ends, unconnected parts, parts missing from a view, and the layout findings below. `?view=` picks the view for the table (default breadboard).
 - **Written notes** (`notes.md`, Markdown): purpose, power, build steps, what to check on the real parts. Written with `set_notes` or edited in the tab. It is an ordinary versioned file (history, restore, activity feed) but is left out of the `.fzz` Fritzing renders and out of the download, and saving never renders. Each save is stamped with the sketch version (`<!-- written against sketch v34 -->`); when the sketch moves on the page shows "notes written at v34, sketch is now v52: check them", and `get_project` / `list_projects` carry `has_notes` and `notes_stale`.
 
-`describe_sketch` stays the raw view for checking; `get_wiring` is the readable one. A project that has notes opens on the wiring tab.
+`describe_sketch` stays the raw view for checking; `get_wiring` is the readable one. Projects open on the breadboard view; the wiring tab is next to it.
 
 ## Layout checks
 
