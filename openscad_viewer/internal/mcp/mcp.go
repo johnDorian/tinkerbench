@@ -15,6 +15,7 @@ import (
 	"sync"
 
 	"github.com/johnDorian/tinkerbench/openscad_viewer/internal/app"
+	"github.com/johnDorian/tinkerbench/openscad_viewer/internal/fritzing"
 	"github.com/johnDorian/tinkerbench/openscad_viewer/internal/imaging"
 	"github.com/johnDorian/tinkerbench/openscad_viewer/internal/libdoc"
 	"github.com/johnDorian/tinkerbench/openscad_viewer/internal/measure"
@@ -34,7 +35,8 @@ The person can comment on lines of code in the UI, optionally with a suggestion 
 Name the physical pieces of a model: wrap each distinct piece in part("lid") (short lowercase names; use the same name for the same piece) and start main.scad with use <workbench.scad>. Mark holes and small details with feature("M3 hole", [x, y, z]), a point in absolute model mm. list_parts gives the parts, their bounding boxes and the source line of each. Anything outside every part still renders, but it can't be selected in the viewer; wrap it too.
 When the person comments on a face, edge or point of the model, the comment carries an anchor: part, kind (face, edge or point), point in model mm. list_comments shows it. Comments with an anchor and no line of code are model-only: answer them with reply_comment and resolve them; they can't be applied as suggestions.
 Renders on the server use OpenSCAD %s (CGAL, can be slow): use $fn of 32-96 for curves and avoid needless minkowski/hull over many objects.
-To copy a real part: the person uploads a scan or photo of it (list_images shows what a project has, read_image looks at one), then measure_part returns its outline in millimetres - overall size, every step along it, and a circle fit for a rounded end - plus an annotated image of what was measured. Upload with upload_image (data or url) or, for a big file, curl -F file=@photo.jpg to the images endpoint. A flatbed scan at 600-1200 dpi carries its own scale; a phone photo needs grid_mm (graph paper, lines or dots), scale_ref_mm (one known length) or an explicit dpi, since a camera's recorded dpi is a default and is never a scale (list_images says which files it applies to). Crop to the part with crop instead of cutting the file. Measuring only sees the silhouette, so nothing in Z: ask the person for a caliper reading of the thickness, a boss height, a bore depth or a wall rather than guessing one - add_comment on the line that needs it is the way to ask.`
+To copy a real part: the person uploads a scan or photo of it (list_images shows what a project has, read_image looks at one), then measure_part returns its outline in millimetres - overall size, every step along it, and a circle fit for a rounded end - plus an annotated image of what was measured. Upload with upload_image (data or url) or, for a big file, curl -F file=@photo.jpg to the images endpoint. A flatbed scan at 600-1200 dpi carries its own scale; a phone photo needs grid_mm (graph paper, lines or dots), scale_ref_mm (one known length) or an explicit dpi, since a camera's recorded dpi is a default and is never a scale (list_images says which files it applies to). Crop to the part with crop instead of cutting the file. Measuring only sees the silhouette, so nothing in Z: ask the person for a caliper reading of the thickness, a boss height, a bore depth or a wall rather than guessing one - add_comment on the line that needs it is the way to ask.
+When import_circuit is listed, it copies a circuit from the Fritzing workbench into circuit.scad: the parts that go in a case (size, openings, what each needs) and the values nobody has measured yet, each with a typical value the file uses until it is measured. Design the case with include <circuit.scad> around its circuit_* modules and never retype the numbers; ask the person about each unknown line.`
 
 type rpcReq struct {
 	JSONRPC string          `json:"jsonrpc"`
@@ -61,6 +63,7 @@ type Server struct {
 	base         string // public address of the server, without a trailing slash
 	instructions string
 	libs         func() *libdoc.Index // nil until SetLibraryPaths
+	circuit      *fritzing.Client     // nil unless SetFritzing: import_circuit is not offered
 }
 
 // SetLibraryPaths sets the folders lookup_module indexes (OPENSCADPATH order). The index is
@@ -151,7 +154,11 @@ func (m *Server) handle(ctx context.Context, req rpcReq) (any, *rpcErr) {
 	case "ping":
 		return map[string]any{}, nil
 	case "tools/list":
-		return map[string]any{"tools": mcpTools(m.base)}, nil
+		tools := mcpTools(m.base)
+		if m.circuit != nil {
+			tools = append(tools, circuitTool())
+		}
+		return map[string]any{"tools": tools}, nil
 	case "tools/call":
 		var p struct {
 			Name      string         `json:"name"`
@@ -726,6 +733,9 @@ func (m *Server) call(ctx context.Context, name string, raw map[string]any) ([]a
 
 	case "lookup_module":
 		return m.lookupModule(a)
+
+	case "import_circuit":
+		return m.importCircuit(ctx, a)
 
 	case "measure_part":
 		res, err := m.app.Measure(p, a.image(), a.measureOptions())

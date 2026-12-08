@@ -11,6 +11,7 @@
 //	BED_SIZE            print bed in mm, shown in the viewer and told to the agent (default 220x220)
 //	PUBLIC_URL          how people reach the UI, told to the agent (default http://localhost:8020)
 //	SLICER_URL          the OrcaSlicer front end as people open it; shows a Slice button (default none)
+//	FRITZING_URL        the Fritzing workbench, e.g. http://localhost:8030; turns on import_circuit (default none)
 //	OPENSCAD_ARGS      extra openscad arguments for every run, e.g. --backend=manifold (default none)
 //
 // The helper library (workbench.scad) is written to DATA_DIR/lib at start-up and put on OPENSCADPATH.
@@ -36,6 +37,7 @@ import (
 
 	"github.com/johnDorian/tinkerbench/openscad_viewer/internal/app"
 	"github.com/johnDorian/tinkerbench/openscad_viewer/internal/events"
+	"github.com/johnDorian/tinkerbench/openscad_viewer/internal/fritzing"
 	"github.com/johnDorian/tinkerbench/openscad_viewer/internal/mcp"
 	"github.com/johnDorian/tinkerbench/openscad_viewer/internal/project"
 	"github.com/johnDorian/tinkerbench/openscad_viewer/internal/render"
@@ -92,6 +94,9 @@ func main() {
 	publicURL := env("PUBLIC_URL", "http://localhost:8020")
 	m := mcp.New(a, publicURL, fmt.Sprintf("%gx%g", bed[0], bed[1]), version)
 	m.SetLibraryPaths(libraryPaths(renderer.LibDir))
+	if u := strings.TrimRight(os.Getenv("FRITZING_URL"), "/"); u != "" {
+		m.SetFritzing(fritzing.New(u))
+	}
 	web, err := fs.Sub(webFS, "web/dist")
 	if err != nil {
 		log.Fatal(err)

@@ -27,8 +27,43 @@ Tools:
 | `list_images`, `read_image`, `upload_image`, `delete_image` | The scans and photos of the real part you upload, from `data` (base64) or `url`. `list_images` says which photos are cameras, whose dpi is not a scale. `read_image` comes back shrunk, so a 1200 dpi scan does not flood the agent |
 | `lookup_module` | Documentation of the installed libraries (BOSL2, `workbench.scad`): a module's, function's or constant's usage lines, arguments with defaults, the `include` it needs and an example (`name`), or a search by what it does (`query`); see below |
 | `measure_part` | Measure a flat part from one of those images: overall size, every step along it, a circle fit for a rounded end, a block of OpenSCAD variables, and an annotated image of what was measured (see below) |
+| `import_circuit` | Only with `FRITZING_URL` set (the Fritzing workbench, e.g. `http://localhost:8030`; unset, the tool is not listed). Fetches a sketch's enclosure hand-off and saves it as `circuit.scad` (see below) |
 
 The server's MCP instructions tell the agent the units (mm), Z-up, the bed size, that BOSL2 is installed, that a person is watching, and that anything in Z has to be asked for with a caliper rather than guessed.
+
+## Circuits from Fritzing
+
+`import_circuit(project, sketch, by)` copies the enclosure of a Fritzing sketch into `circuit.scad`
+in the project: every physical part of the circuit with its size, openings and what it needs,
+plus the values nobody has measured yet. The file is generated (each import overwrites it), is a
+normal versioned save, and renders like any other file. A case pulls it in with
+`include <circuit.scad>`, not `use`, because only `include` brings the variables.
+
+Per part, with `<ID>` the title sanitised to an identifier (`U1`, `DHT1`):
+
+- `<ID>_size = [x, y, z]`: its own axes (X along the longer side, Z up from the underside, origin at
+  the bottom-left-front corner). A value nobody measured is the typical one the hand-off gives, and
+  a comment says where each value came from (`typical, measure` means: measure this).
+- `<ID>_pcb`, `<ID>_openings`, `<ID>_outside`: the board thickness, the holes
+  `[kind, face, at_mm, hole_mm]` (a face or position that is still unknown is `undef`), and whether
+  the part hangs outside the case.
+- `<ID>_body()`: the part as boxes at its own origin. `<ID>_cutters(wall)`: each opening as a solid
+  `wall` deep, outward from its face, to subtract from a case wall that sits on that face.
+- `circuit_ref(title)` draws a part in the background (`%`), `circuit_clearance(title, gap)` is its
+  box grown by `gap`. `circuit_wiring` holds the wiring.
+
+Faces are `-x +x -y +y -z +z`. `at_mm` is the centre of the hole counted from the face's lower-left
+corner as seen from outside, with Z up on the side faces and +Y up on the top and bottom.
+
+The result lists the parts, each unknown with the `circuit.scad` line of its value (ask the person
+about it with `add_comment` on that line), and what changed since the last import (parts added or
+removed, sizes changed, wiring). An unchanged hand-off saves nothing. The tool adds no review comments
+itself: a regenerated file would move them.
+
+The shape of the hand-off is the contract in `docs/plans/fritzing-openscad-enclosure.md`; the
+fixture `internal/fritzing/testdata/enclosure-handoff.json` is its authority. The generator is
+`internal/circuit` (golden file `testdata/circuit.scad.golden`, regenerate with
+`go test ./internal/circuit -update` after checking the change).
 
 ## Parts and features
 
