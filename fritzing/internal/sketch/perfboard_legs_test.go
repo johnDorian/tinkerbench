@@ -24,11 +24,12 @@ type placedGeom struct {
 // not wires).
 func boardGeom(t *testing.T, s *Sketch, lib perfLib, board string) (origin pt, cols, rows int, out []placedGeom) {
 	t.Helper()
-	bi, c, r, err := s.chooseBoard(board)
+	e := s.editor(lib)
+	bi, err := s.chooseBoard(e, board, kindPerfboard)
 	if err != nil {
 		t.Fatal(err)
 	}
-	e := s.editor(lib)
+	c, r, _ := parts.PerfboardSize(bi.module)
 	_, _, bm, _ := e.placed(bi, parts.Breadboard)
 	origin = pt{bm[4], bm[5]}
 	for _, i := range s.all() {
@@ -296,24 +297,27 @@ func TestLegsOfFixedPartStayFree(t *testing.T) {
 	}
 }
 
-// The holes under a fixed part's legs are taken: a movable part that would cover one does not fit.
+// The cells under a fixed part's legs are taken: a movable part that would cover one does not fit.
 func TestFixedLegsAreBlocked(t *testing.T) {
 	s, lib := newBoard(t, 10, 10)
 	// C1 on the lattice: its pins in holes (2,3) and (3,3); its box starts two holes below them, so its
 	// legs run over row 4
 	mustAdd(t, s, lib, "legged", "C1", (3*9-4.5)*25.4/90, (4*9+18)*25.4/90, nil)
 	mustAdd(t, s, lib, "pair", "R1", 0, 200, nil)
-	bi, cols, rows, err := s.chooseBoard("Perf1")
+	e := s.editor(lib)
+	bi, err := s.chooseBoard(e, "Perf1", kindPerfboard)
 	if err != nil {
 		t.Fatal(err)
 	}
-	e := s.editor(lib)
-	_, _, bm, _ := e.placed(bi, parts.Breadboard)
-	b := &perfBoard{cols: cols, rows: rows, origin: pt{bm[4], bm[5]}, owner: make([]int, cols*rows)}
-	for k := range b.owner {
-		b.owner[k] = -1
+	m, err := readBoard(e, bi, kindPerfboard)
+	if err != nil {
+		t.Fatal(err)
 	}
-	load := func(title string, fixed bool) *perfPart {
+	b := &perfBoard{m: m, shared: true, pinOwner: make([]int, len(m.holes)), holeNet: make([]int, len(m.holes)), bodyOwner: map[cell]int{}}
+	for k := range b.pinOwner {
+		b.pinOwner[k] = -1
+	}
+	load := func(title string) *perfPart {
 		i, err := s.find(title)
 		if err != nil {
 			t.Fatal(err)
@@ -322,46 +326,37 @@ func TestFixedLegsAreBlocked(t *testing.T) {
 		if !ok {
 			t.Fatalf("%s has no breadboard view", title)
 		}
-		p.fixed = fixed
-		p.curIdx = make([]pt, len(p.pins))
-		p.onGrid = true
-		for k, q := range p.curPts {
-			p.curIdx[k] = b.index(q)
-			if _, ok := b.lattice(q); !ok {
-				p.onGrid = false
-			}
-		}
-		if fixed && !p.onGrid {
-			t.Fatalf("%s is not on the lattice", title)
-		}
-		if !fixed {
-			p.plans, _ = turnPlans(p)
-			p.movable = len(p.plans) > 0
-		}
+		p.idx = len(b.parts)
+		b.parts = append(b.parts, p)
+		b.locate(p)
 		return p
 	}
-	c1 := load("C1", true)
-	c1.cover = b.coverNow(c1)
-	b.markCells(c1.cover, -2)
+	c1 := load("C1")
+	c1.fixed = true
+	r1 := load("R1")
+	if !c1.onGrid {
+		t.Fatal("C1 is not on the lattice")
+	}
+	b.assignNets(s.nets(lib, s.byIndex()))
+	b.coverNow(c1)
+	b.markStay(c1)
 	if c1.legNow != 2 {
-		t.Errorf("C1 legs now = %d holes, want 2", c1.legNow)
+		t.Errorf("C1 legs now = %d cells, want 2", c1.legNow)
 	}
 	for _, c := range []cell{{2, 4}, {3, 4}, {2, 3}, {3, 3}, {2, 5}} {
-		if b.owner[c.y*b.cols+c.x] != -2 {
-			t.Errorf("hole %v is not taken by C1 (owner %d)", c, b.owner[c.y*b.cols+c.x])
+		if owner, ok := b.bodyOwner[c]; !ok || owner != -2 {
+			t.Errorf("cell %v is not taken by C1 (owner %v, present %v)", c, owner, ok)
 		}
 	}
-	r1 := load("R1", false)
-	b.parts = []*perfPart{c1, r1}
+	r1.plans, _ = turnPlans(r1)
+	r1.movable = true
 	b.st = []pstate{{mode: modeHere}, {mode: modeOut}}
-	// R1 with its first pin on the leg hole (2,4): its second pin lands on (6,4), its box over the leg
-	onLeg := pstate{mode: modePlaced, plan: 0, ax: 2, ay: 4}
-	if b.fits(1, onLeg) {
-		t.Errorf("R1 fits with its pin on the leg of C1 at hole (2,4)")
+	// R1 with its first pin on the leg cell (2,4): its second pin lands on (6,4), its box over the leg
+	if b.fits(1, pstate{mode: modePlaced, plan: 0, ax: 2, ay: 4}) {
+		t.Errorf("R1 fits with its pin on the leg of C1 at (2,4)")
 	}
 	// the same part clear of C1 fits
-	clear := pstate{mode: modePlaced, plan: 0, ax: 2, ay: 8}
-	if !b.fits(1, clear) {
-		t.Errorf("R1 does not fit clear of C1 at hole (2,8)")
+	if !b.fits(1, pstate{mode: modePlaced, plan: 0, ax: 2, ay: 8}) {
+		t.Errorf("R1 does not fit clear of C1 at (2,8)")
 	}
 }

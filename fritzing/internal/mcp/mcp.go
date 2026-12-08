@@ -28,7 +28,7 @@ When the circuit works, call set_notes with purpose, power, build steps and what
 In a schematic drawn in Fritzing itself, ground symbols, power symbols of the same voltage and net labels with the same text are one net, and describe_sketch, check_circuit and get_wiring treat them so. add_part cannot place these symbols (Fritzing draws them itself), so wire supplies with traces.
 Units are millimetres, y grows downwards. Positions are the top-left corner of the part as drawn, after rotation (what check_layout reports); move_part with connector places a pin instead, which is the easy way to line one pin up with another. A part left without a position is put to the right of the others in that view. Parts have titles (LED1, R1): use them to refer to a part. Connectors are named by id (connector0) or by name from get_part (anode); ids are safest because several pins can share a name.
 Parts whose shape depends on properties set them with add_part properties or set_property (resistor: resistance "220", ceramic capacitor: capacitance, LED: color, pin headers: pins). get_part lists the properties a part has and search_parts can filter on them (properties={"package":"THT"}); property_values shows which values exist. A common part number missing from the library (2N2222, 1N4001, BC547) finds the generic part; such a hit carries an alias note: set the part number property. get_part also gives each view's size in mm and, for pcb, the board outline.
-For a breadboard, add the breadboard part, place parts so their pins sit in its holes and connect pins with breadboard wires; for a PCB add a board part (search "PCB") first and connect with traces (side bottom = copper0, top = copper1).
+For a breadboard, add the breadboard part and use place_on_breadboard (it plugs the parts into its holes by the strip rules and can draw the jumpers as wires); by hand, place parts so their pins sit in its holes and connect pins with breadboard wires; for a PCB add a board part (search "PCB") first and connect with traces (side bottom = copper0, top = copper1).
 For a perfboard (a board of holes on a 0.1 in grid): add_part with module_id 30.20PerfboardModuleID and properties {"size": "12.8"} (12 columns by 8 rows; set_property size changes it later). Agents are poor at placing parts by hand, so use place_on_perfboard: it searches for holes for every part (turns included), plugs their pins in and keeps wire length, crossings and size low. Dry run first, then save; connect the pins that need wires, then tidy_view and check_layout.
 Every save is a version: list_versions / restore_version undo mistakes. Pass by (your name) on writes so the history shows who changed what. For anything the tools cannot do, read_file / edit_file / write_file work on the raw XML (it is validated before it is saved); custom parts are .fzp and .svg files in the project.`
 
@@ -228,6 +228,12 @@ func mcpTools() []map[string]any {
 			obj(map[string]any{"project": proj, "board": ref, "parts": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Titles to place"},
 				"fixed":   map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Titles to keep where they are"},
 				"seed":    integer("Seed of the search, default 1"),
+				"dry_run": map[string]any{"type": "boolean", "description": "Default true: report only, do not save"}, "render": doRender, "by": by}, "project"), false, false),
+		tool("place_on_breadboard", "Find holes on a breadboard (BreadboardModuleID, HalfBreadboardModuleID, MiniBreadboardModuleID, or the half breadboard of the library) for the parts and plug them in, as place_on_perfboard does on a perfboard, with the breadboard's rules: the holes of a strip (or a rail) are one group, so a pin joins the pins already in its group; no two pins of different nets share a group (a short, never allowed); a non-power net never sits on a rail, and supply and ground pins go on the rails of their own polarity (ground W and Y, supply X and Z), each strip of such a net with a jumper to its rail; a part's body may sit over holes that hold no pin of its own. The wires the layout still needs are the jumpers: the result lists each as drawn, with its net and the two holes (connector ids such as A5 and A12). dry_run (default true) reports the layout and the jumpers it plans; dry_run=false saves it (parts move, turn and plug in) and wires=true also draws the jumpers as orthogonal breadboard wires coloured by net (red for supply, black for ground). A jumper may use any free hole of its strip or rail; when the router refuses every hole pair of a jumper, the layout is tried again (up to 8 layouts), keeping the one with the fewest refused jumpers, and wires_refused and tries report it. board: title of the breadboard (default: the only one). parts, fixed: as place_on_perfboard. Connect the parts in the schematic first: the netlist decides the nets, the breadboard only needs their holes.",
+			obj(map[string]any{"project": proj, "board": ref, "parts": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Titles to place"},
+				"fixed":   map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Titles to keep where they are"},
+				"seed":    integer("Seed of the search, default 1"),
+				"wires":   map[string]any{"type": "boolean", "description": "With dry_run=false: also draw the jumper wires (default false)"},
 				"dry_run": map[string]any{"type": "boolean", "description": "Default true: report only, do not save"}, "render": doRender, "by": by}, "project"), false, false),
 		tool("set_property", "Set a property of a part (resistance, color, pins, ...); value \"\" removes it. Fritzing regenerates the artwork of parts that depend on it. On a perfboard, size (\"12.8\") changes its holes: refused when a part or wire is plugged into a hole the new size would drop.",
 			obj(map[string]any{"project": proj, "part": ref, "name": str("Property name"), "value": str("New value"), "render": doRender, "by": by}, "project", "part", "name", "value"), false, false),
@@ -558,22 +564,29 @@ func (m *Server) call(ctx context.Context, name string, raw map[string]any) ([]a
 			return []any{jsonText(map[string]any{"dry_run": true, "result": res})}, nil
 		}
 		return m.edit(ctx, p, a, "tidied "+view, func(s *sketch.Sketch, r sketch.Resolver) (any, error) { return s.TidyView(r, view) })
-	case "place_on_perfboard":
+	case "place_on_perfboard", "place_on_breadboard":
 		seed := int64(1)
 		if n, ok := a.num("seed"); ok {
 			seed = int64(n)
 		}
-		opts := sketch.PerfboardOptions{Board: a.str("board"), Parts: strList(a["parts"]), Fixed: strList(a["fixed"]), Seed: seed}
+		opts := sketch.PerfboardOptions{Board: a.str("board"), Parts: strList(a["parts"]), Fixed: strList(a["fixed"]), Seed: seed,
+			Wires: a.boolean("wires", false)}
+		place := (*sketch.Sketch).PlaceOnPerfboard
+		what := "placed parts on a perfboard"
+		if name == "place_on_breadboard" {
+			place = (*sketch.Sketch).PlaceOnBreadboard
+			what = "placed parts on a breadboard"
+		}
 		if a.boolean("dry_run", true) {
-			res, err := m.app.Preview(p, func(s *sketch.Sketch, r sketch.Resolver) (any, error) { return s.PlaceOnPerfboard(r, opts) })
+			res, err := m.app.Preview(p, func(s *sketch.Sketch, r sketch.Resolver) (any, error) { return place(s, r, opts) })
 			if err != nil {
 				return nil, err
 			}
 			return []any{jsonText(map[string]any{"dry_run": true, "result": res})}, nil
 		}
 		opts.Apply = true
-		return m.edit(ctx, p, a, "placed parts on a perfboard", func(s *sketch.Sketch, r sketch.Resolver) (any, error) {
-			return s.PlaceOnPerfboard(r, opts)
+		return m.edit(ctx, p, a, what, func(s *sketch.Sketch, r sketch.Resolver) (any, error) {
+			return place(s, r, opts)
 		})
 	case "check_layout":
 		rep, err := m.app.CheckLayout(p, a.str("view"))

@@ -27,6 +27,7 @@ claude mcp add --transport http fritzing http://localhost:8030/mcp
 | `check_layout` | Geometry checks and tidiness numbers for a view without a picture; `connect`, `move_part`, `reroute_wire` report the same findings |
 | `align_parts`, `place_near`, `reroute_wire`, `tidy_view` | Layout helpers, see below |
 | `place_on_perfboard` | Finds holes on a perfboard for the parts and plugs them in (a search; dry run by default), see Perfboards |
+| `place_on_breadboard` | Plugs the parts into a solderless breadboard by its strip and rail rules, reports the jumpers as hole pairs and can draw them as wires (dry run by default), see Breadboards |
 | `render`, `snapshot` | Render again; PNGs of the views (`snapshot` says when they are older than the sketch). `snapshot` can zoom: `around` a part or wire title (+ `margin_mm`) or a `region` in mm, one view, a fraction of the size |
 | `check_circuit` | Electrical sanity checks by pin names (supply shorted to ground, two rails joined, no ground, LED without resistor, ESP8266 boot pins) |
 | `diff_versions` | What changed between two sketch versions, in words: parts, nets, re-routed wires, layout numbers and problems before/after |
@@ -74,9 +75,29 @@ The dry run reports the cost before and after, the used area, and each placed pa
 
 Not checked yet: the layout is verified in unit tests against the workbench's own geometry, not against a render of a perfboard in Fritzing itself. An `art-mismatch` warning after a render would show a difference.
 
+## Breadboards
+
+`place_on_breadboard(project, board?, parts?, fixed?, wires?, dry_run=true, seed?)` does for a solderless breadboard what `place_on_perfboard` does for a perfboard, with the breadboard's rules. The boards are the library's `BreadboardModuleID`, `HalfBreadboardModuleID`, `MiniBreadboardModuleID` and the half breadboard `13f88e58b86d08d73d112f0fb05e6968`. Their holes are read from the artwork (each connector with a breadboard picture, at its centre) and grouped by the part's buses: a strip of five holes is one group, a rail is one group, and a hole with no bus is a group of its own. The holes are then looked up on the board's lattice, so the search never assumes a size or a spacing. On a board whose rails sit off the strip lattice, those rails are not holes here and the result says how many connectors were left out.
+
+The rules, all checked by the search and by the tests:
+
+- One pin per hole. Two pins of different nets never share a group (a strip or a rail): that is a short and is never allowed. Pins of the same net share a strip when they can, which needs no jumper.
+- A non-power net never sits on a rail. Ground and supply pins (the roles `check_circuit` gives them, from the pin's name, or from its description when the name is generic such as "Pin 1") go only on rails of their own polarity. Ground uses the W and Y rails, supply the X and Z rails. This is a convention of the workbench, not read from the artwork: the inner rail of the top pair and the outer rail of the bottom pair are supply, as Fritzing's breadboard colours suggest. A pin already on its rail is rewarded.
+- A part's body may sit over holes that hold none of its pins, as a DIP does across the centre gap. Bodies may not overlap each other.
+
+The cost is the wire the layout still needs. A signal net costs the minimum spanning tree over its groups, measured between the nearest holes. A power net costs one jumper from each of its strips to the nearest rail of its polarity, and a join between the rails it reaches (a split rail, or both rails of a pair); a pin already on its rail costs nothing and is rewarded. The cost adds crossings between nets, the size of the used area and a penalty for a jumper that would run under another part's body. The result lists the jumpers as drawn, each with its net and the two holes by connector id (`A5` and `A12`).
+
+With `wires=true` and `dry_run=false` the jumpers are drawn as orthogonal breadboard wires: black for ground, red for supply, and a palette colour for each signal net. A jumper may start and end at any free hole of its strip or rail, not only the pin's own hole: each jumper tries the free hole pairs, fewest penalties first (a hole under a body, or beside another part's pin, ranks last), and the first pair the router draws is used. If every pair is refused, the jumper is listed in the notes with the router's reason.
+
+If a jumper is still refused, the layout is tried again with the next seed and a higher penalty for jumper cells under bodies, up to 8 layouts and 20 seconds. The result with the fewest refused jumpers is kept (then the lowest cost), and `tries` says how many were run. Only when no try draws every jumper does the result carry a note that some are refused.
+
+Pins are recorded as plugged into their holes on both sides, as on a perfboard. The dry run reports the same numbers and the jumpers it plans, without drawing them (a dry run does not try the retries, so it can plan a jumper the router later refuses). Connect the parts in the schematic first: the netlist decides the nets, the breadboard only needs their holes.
+
+Checked in unit tests on a synthetic breadboard (strips of five either side of a gap, two rails with buses) and on the library's breadboards (hole counts and strip geometry, and a placement with no shorts by the sketch's nets). Not checked against Fritzing's own router on every board: the workbench's router is the one `connect` uses, so a jumper it draws is one the sketch can hold.
+
 ## Limits
 
-- Parts plugged into a breadboard need a wire or matching pin positions; `connect` draws wires, it does not snap parts into breadboard holes (on a perfboard, `place_on_perfboard` does).
+- Parts on a breadboard are placed by `place_on_breadboard` (a search, with a dry run); `connect` draws wires but does not snap a part into holes by itself. Rails off the strip lattice (some half breadboards) are not used.
 - Parts Fritzing builds from properties (resistors, headers, DIP ICs) have pin positions from the library artwork, which can differ from what Fritzing generates for unusual property values.
 - Only the orthogonal router for wires (no PCB autorouter), no DRC or gerber export yet (Fritzing has `-gerber`; the runner could grow that).
 

@@ -47,6 +47,10 @@ A placed part's whole body lies on the board, and a part with bendable legs (pin
 
 Stripboards are refused by `place_on_perfboard`: place their parts with `move_part` and connect them by hand.
 
+## Breadboards
+
+For a solderless breadboard, use `place_on_breadboard` the same way as the perfboard: add the breadboard part (`BreadboardModuleID`, `HalfBreadboardModuleID`, `MiniBreadboardModuleID`), connect the parts in the schematic, then dry run. Read the jumpers: each is a wire the layout still needs, with its net and two holes. Then `dry_run=false` with `wires=true` to plug the parts in and draw the jumpers. A supply or ground pin may go on a rail of its own polarity (ground on W and Y, supply on X and Z); a signal never does. With `wires=true` each power strip gets a jumper to its rail (black for ground, red for supply) and the rails of a net are joined. A part skipped for "not on a 2.54 mm grid" cannot go on the board. The result's `wires_refused` counts jumpers the router refused even after up to 8 layouts; the notes give each reason (usually a part in the way: move that part, or give the wire waypoints with `connect`). `tries` is how many layouts were run. Check the result with `describe_sketch` (no net merged or split against the schematic) and `check_layout`.
+
 ## Reading the findings
 
 - `check_layout` **error** (pin-contact: pins of different nets touch): fix always.

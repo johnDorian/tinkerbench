@@ -101,6 +101,8 @@ func testLib() perfLib {
 		"dip":                      {dipFZP, dipSVG},
 		"fine":                     {fineFZP, fineSVG},
 		"legged":                   {leggedFZP, leggedSVG},
+		"synthbreadboard":          {bbFZP, bbSVG},
+		"psu":                      {psuFZP, psuSVG},
 		"15.20Stripboard2ModuleID": {strip, pairSVG},
 	}}
 }

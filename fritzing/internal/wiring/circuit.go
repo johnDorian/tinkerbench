@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/johnDorian/tinkerbench/fritzing/internal/parts"
+	"github.com/johnDorian/tinkerbench/fritzing/internal/sketch"
 )
 
 // Circuit runs electrical sanity checks on the nets of one view, going by pin names (GND, 5V, VCC,
@@ -52,7 +53,7 @@ func Circuit(in Input, view string) []Warning {
 		for _, p := range pins {
 			switch r := nm.role(p); r {
 			case "":
-			case roleGround:
+			case sketch.RoleGround:
 				gnd = append(gnd, nm.label(p))
 			default:
 				sup = append(sup, nm.label(p))
@@ -91,7 +92,7 @@ func Circuit(in Input, view string) []Warning {
 				used++
 			}
 			switch nm.role(pin) {
-			case roleGround:
+			case sketch.RoleGround:
 				hasGnd++
 				if connected {
 					gndUsed++
@@ -171,9 +172,7 @@ var bootPins = map[string]string{
 	"D8": "is GPIO15: it must be low at boot, so nothing may pull it high",
 }
 
-const roleGround = "gnd"
-
-// role classifies a pin by its name: roleGround, a supply rail ("5 V", "3.3 V", "VCC", "VIN") or "".
+// role classifies a pin by its name: sketch.RoleGround, a supply rail ("5 V", "3.3 V", "VCC", "VIN") or "".
 func (n *namer) role(pin string) string {
 	part, id, _ := strings.Cut(pin, ".")
 	if _, ok := n.sym[part]; ok {
@@ -181,7 +180,7 @@ func (n *namer) role(pin string) string {
 		case n.rail[part] != "":
 			return n.rail[part]
 		case n.sym[part] == "GND":
-			return roleGround
+			return sketch.RoleGround
 		}
 		return ""
 	}
@@ -193,35 +192,14 @@ func (n *namer) role(pin string) string {
 	if f == nil {
 		return ""
 	}
-	for _, c := range f.Connectors {
-		if c.ID != id {
-			continue
-		}
-		name := strings.ToUpper(strings.ReplaceAll(strings.TrimSpace(c.Name), " ", ""))
-		desc := strings.ToLower(c.Description)
-		switch {
-		case name == "G" && (strings.Contains(desc, "gate") || strings.Contains(strings.ToLower(f.Title+m), "fet")):
-			return "" // a transistor's gate, not ground
-		case name == "G", name == "GND", name == "GROUND", name == "VSS", name == "AGND", name == "DGND", strings.HasPrefix(name, "GND"):
-			return roleGround
-		case name == "5V", name == "+5V", name == "5V0", name == "VBUS", name == "USB5V":
-			return "5 V"
-		case name == "3V3", name == "3.3V", name == "+3V3", name == "3V":
-			return "3.3 V"
-		case name == "VIN":
-			return "VIN"
-		case name == "VCC", name == "VDD", name == "V+", name == "+V":
-			return "VCC"
-		}
-	}
-	return ""
+	return sketch.ConnectorRole(f, m, id)
 }
 
 // netHas reports whether a net contains a ground pin (ground=true) or a supply pin.
 func netHas(n *namer, pins []string, ground bool) bool {
 	for _, p := range pins {
 		r := n.role(p)
-		if ground && r == roleGround || !ground && r != "" && r != roleGround {
+		if ground && r == sketch.RoleGround || !ground && r != "" && r != sketch.RoleGround {
 			return true
 		}
 	}
