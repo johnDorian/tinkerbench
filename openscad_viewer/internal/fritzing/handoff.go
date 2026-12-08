@@ -53,13 +53,15 @@ type Source struct {
 	Match *string `json:"match"`
 }
 
-// Opening is a hole in one face of an object. Face, AtMM and HoleMM are null when unknown.
+// Opening is a hole in one face of an object. Face, AtMM, HoleMM and ProtrudesMM are null when
+// unknown. ProtrudesMM is how far the port's shell sticks out past the face (0 when flush).
 type Opening struct {
-	Kind   string      `json:"kind"`
-	Face   *string     `json:"face"`
-	AtMM   *[2]float64 `json:"at_mm"`
-	HoleMM *[2]float64 `json:"hole_mm"`
-	Source string      `json:"source"`
+	Kind        string      `json:"kind"`
+	Face        *string     `json:"face"`
+	AtMM        *[2]float64 `json:"at_mm"`
+	HoleMM      *[2]float64 `json:"hole_mm"`
+	ProtrudesMM *float64    `json:"protrudes_mm"`
+	Source      string      `json:"source"`
 }
 
 // Header is a row of pins (for example a board's header strip).

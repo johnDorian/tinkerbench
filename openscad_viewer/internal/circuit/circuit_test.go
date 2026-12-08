@@ -204,7 +204,7 @@ func TestGenerateUnknownOpening(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(text, `["reset", undef, undef, undef]`) {
+	if !strings.Contains(text, `["reset", undef, undef, undef, undef]`) {
 		t.Errorf("list entry:\n%s", text)
 	}
 	if !strings.Contains(text, "// reset: face or position unknown, not cut") {
@@ -242,8 +242,9 @@ func TestDiff(t *testing.T) {
 	h := loadHandoff(t, fixture)
 	h.SketchVersion = 2
 	h.Wiring = "soldered"
-	h.Objects = h.Objects[1:]       // drop BAT1
-	h.Objects[2].Size.X = ptr(24.0) // U1 is now 24 mm long
+	h.Objects = h.Objects[1:]                       // drop BAT1
+	h.Objects[2].Size.X = ptr(24.0)                 // U1 is now 24 mm long
+	h.Objects[2].Openings[0].ProtrudesMM = ptr(1.2) // U1's USB-C shell sticks out further
 	led := h.Objects[0]
 	led.Title, led.Name = "LED1", "LED"
 	h.Objects = append(h.Objects, led)
@@ -261,6 +262,9 @@ func TestDiff(t *testing.T) {
 	}
 	if len(c.Sizes) != 1 || c.Sizes[0].ID != "U1" || c.Sizes[0].From != [3]float64{22.5, 18, 4.5} || c.Sizes[0].To != [3]float64{24, 18, 4.5} {
 		t.Errorf("sizes = %+v", c.Sizes)
+	}
+	if strings.Join(c.Openings, ",") != "U1" {
+		t.Errorf("openings changed = %v", c.Openings)
 	}
 	if c.Empty() {
 		t.Error("Empty() on a changed file")

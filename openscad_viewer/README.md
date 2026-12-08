@@ -27,7 +27,7 @@ Tools:
 | `list_images`, `read_image`, `upload_image`, `delete_image` | The scans and photos of the real part you upload, from `data` (base64) or `url`. `list_images` says which photos are cameras, whose dpi is not a scale. `read_image` comes back shrunk, so a 1200 dpi scan does not flood the agent |
 | `lookup_module` | Documentation of the installed libraries (BOSL2, `workbench.scad`): a module's, function's or constant's usage lines, arguments with defaults, the `include` it needs and an example (`name`), or a search by what it does (`query`); see below |
 | `measure_part` | Measure a flat part from one of those images: overall size, every step along it, a circle fit for a rounded end, a block of OpenSCAD variables, and an annotated image of what was measured (see below) |
-| `import_circuit` | Only with `FRITZING_URL` set (the Fritzing workbench, e.g. `http://localhost:8030`; unset, the tool is not listed). Fetches a sketch's enclosure hand-off and saves it as `circuit.scad` (see below) |
+| `import_circuit` | Only with `FRITZING_URL` set (the Fritzing workbench, e.g. `http://localhost:8030`; unset, the tool is not listed). Fetches a sketch's enclosure hand-off and saves it as `circuit.scad` (see below). `get_project` then reports `circuit_stale` for that file |
 
 The server's MCP instructions tell the agent the units (mm), Z-up, the bed size, that BOSL2 is installed, that a person is watching, and that anything in Z has to be asked for with a caliper rather than guessed.
 
@@ -45,8 +45,10 @@ Per part, with `<ID>` the title sanitised to an identifier (`U1`, `DHT1`):
   the bottom-left-front corner). A value nobody measured is the typical one the hand-off gives, and
   a comment says where each value came from (`typical, measure` means: measure this).
 - `<ID>_pcb`, `<ID>_openings`, `<ID>_outside`: the board thickness, the holes
-  `[kind, face, at_mm, hole_mm]` (a face or position that is still unknown is `undef`), and whether
-  the part hangs outside the case.
+  `[kind, face, at_mm, hole_mm, protrudes_mm]`, and whether the part hangs outside the case. The
+  elements are used by index, so new ones are only ever appended. `protrudes_mm` is how far the
+  port's shell sticks out past its face (0 when flush; the SuperMini's USB-C shell is 0.8), for
+  setting the board back from the wall. A face or position that is still unknown is `undef`.
 - `<ID>_body()`: the part as boxes at its own origin. `<ID>_cutters(wall)`: each opening as a solid
   `wall` deep, outward from its face, to subtract from a case wall that sits on that face.
 - `circuit_ref(title)` draws a part in the background (`%`), `circuit_clearance(title, gap)` is its
@@ -59,6 +61,17 @@ The result lists the parts, each unknown with the `circuit.scad` line of its val
 about it with `add_comment` on that line), and what changed since the last import (parts added or
 removed, sizes changed, wiring). An unchanged hand-off saves nothing. The tool adds no review comments
 itself: a regenerated file would move them.
+
+`get_project` checks the file against its sketch. When `circuit.scad` has a version line and
+`FRITZING_URL` is set, it asks Fritzing for the hand-off (2 s at most, so a slow or stopped workbench
+never holds up the read), regenerates the file and reports `circuit_stale: true` when the text
+differs: the sketch moved on, or a decision changed in Fritzing. It also reports `has_circuit`,
+`circuit_sketch` and `circuit_version`. When Fritzing cannot answer, `circuit_stale` is `null` and
+`circuit_check` says why; the read never fails because of it.
+
+`circuit.scad` is generated, so a save of it by hand (`write_file`, `edit_file`, `set_variables`) is
+kept but its result starts with a warning: the next `import_circuit` overwrites it. Case changes
+belong in another file that includes it.
 
 The shape of the hand-off is the contract in `docs/plans/fritzing-openscad-enclosure.md`; the
 fixture `internal/fritzing/testdata/enclosure-handoff.json` is its authority. The generator is

@@ -1,6 +1,9 @@
 // circuit.scad: generated from Fritzing sketch "esp32c3-dht11-sensor" v1. Do not edit:
 // change the parts in the Fritzing workbench (set_enclosure) and run import_circuit again.
 // circuit_sketch = "esp32c3-dht11-sensor"; circuit_version = 1;
+// <ID>_openings entries: [kind, face, at_mm, hole_mm, protrudes_mm]. at_mm is the hole centre from the
+// face's lower-left corner seen from outside; hole_mm is the hole to cut; protrudes_mm is how far the
+// shell sticks out past the face (0 when flush). Append-only: a case reads the elements by index.
 
 circuit_wiring = "dupont";   // wiring: default, confirm
 
@@ -34,7 +37,7 @@ module DHT1_cutters(wall) {
 
 // ---- SW1: Slide switch SPDT (SS12D00) (switch) ----
 SW1_size = [8.6, 4.4, 4.5];   // x, y: catalogue, measure; z: catalogue, measure
-SW1_openings = [["lever", "+z", [4.3, 2.2], [7, 3]]];   // openings: catalogue, measure
+SW1_openings = [["lever", "+z", [4.3, 2.2], [7, 3], 0]];   // openings: catalogue, measure
 SW1_outside = false;
 
 module SW1_body() {
@@ -49,7 +52,7 @@ module SW1_cutters(wall) {
 // ---- U1: ESP32-C3 SuperMini (module) ----
 U1_size = [22.5, 18, 4.5];   // x, y: catalogue, measure; z: typical, measure
 U1_pcb = 1;   // board under the part
-U1_openings = [["usb-c", "-x", [9, 2.6], [12.5, 7]]];   // openings: catalogue, measure
+U1_openings = [["usb-c", "-x", [9, 2.6], [12.5, 7], 0.8]];   // openings: catalogue, measure
 U1_outside = false;
 // needs: antenna-keepout (face +x, 6 mm deep)
 // header: 8 pins, on +y, pitch 2.54 mm

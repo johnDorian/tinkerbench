@@ -59,6 +59,9 @@ func Generate(h fritzing.Handoff) (string, error) {
 		fmt.Sprintf("// %s: generated from Fritzing sketch %s v%d. Do not edit:", FileName, scadString(oneLine(h.Sketch)), h.SketchVersion),
 		"// change the parts in the Fritzing workbench (set_enclosure) and run import_circuit again.",
 		fmt.Sprintf("// circuit_sketch = %s; circuit_version = %d;", scadString(h.Sketch), h.SketchVersion),
+		"// <ID>_openings entries: [kind, face, at_mm, hole_mm, protrudes_mm]. at_mm is the hole centre from the",
+		"// face's lower-left corner seen from outside; hole_mm is the hole to cut; protrudes_mm is how far the",
+		"// shell sticks out past the face (0 when flush). Append-only: a case reads the elements by index.",
 		"",
 		fmt.Sprintf("circuit_wiring = %s;   // wiring: %s", scadString(h.Wiring), wiringSource(h.WiringSource)),
 		"",
@@ -128,7 +131,7 @@ func object(o fritzing.Object, id string, typical map[string]any) ([]string, err
 
 	var ops, opSrc []string
 	for _, op := range o.Openings {
-		face, at, hole := "undef", "undef", "undef"
+		face, at, hole, protrudes := "undef", "undef", "undef", "undef"
 		if op.Face != nil {
 			if !faceAxes[*op.Face] {
 				return nil, fmt.Errorf("%s: opening %q is on face %q; want one of -x +x -y +y -z +z", o.Title, op.Kind, *op.Face)
@@ -141,7 +144,10 @@ func object(o fritzing.Object, id string, typical map[string]any) ([]string, err
 		if op.HoleMM != nil {
 			hole = vec2(*op.HoleMM)
 		}
-		ops = append(ops, fmt.Sprintf("[%s, %s, %s, %s]", scadString(op.Kind), face, at, hole))
+		if op.ProtrudesMM != nil {
+			protrudes = num(*op.ProtrudesMM)
+		}
+		ops = append(ops, fmt.Sprintf("[%s, %s, %s, %s, %s]", scadString(op.Kind), face, at, hole, protrudes))
 		opSrc = append(opSrc, sourceText(op.Source))
 	}
 	if len(ops) == 0 {
@@ -281,16 +287,17 @@ func needLines(o fritzing.Object) []string {
 // Parsed is what Parse reads back from a circuit.scad: the version it was made from, the sizes
 // it holds and the line of each top-level variable (for locating an unknown in the file).
 type Parsed struct {
-	Sketch  string
-	Version int // 0 when the file has no version line
-	Wiring  string
-	Sizes   map[string][3]float64 // identifier -> size as written
-	Lines   map[string]int        // top-level variable -> 1-based line of its declaration
+	Sketch   string
+	Version  int // 0 when the file has no version line
+	Wiring   string
+	Sizes    map[string][3]float64 // identifier -> size as written
+	Openings map[string]string     // identifier -> the openings list as written
+	Lines    map[string]int        // top-level variable -> 1-based line of its declaration
 }
 
 // Parse reads a circuit.scad. It is tolerant: a hand-edited file yields what it can.
 func Parse(text string) Parsed {
-	p := Parsed{Sizes: map[string][3]float64{}, Lines: map[string]int{}}
+	p := Parsed{Sizes: map[string][3]float64{}, Openings: map[string]string{}, Lines: map[string]int{}}
 	if m := versionRe.FindStringSubmatch(text); m != nil {
 		p.Sketch = unescape(m[1])
 		p.Version, _ = strconv.Atoi(m[2])
@@ -308,6 +315,9 @@ func Parse(text string) Parsed {
 				p.Wiring = unescape(w[1])
 			}
 		}
+		if o := openingsRe.FindStringSubmatch(line); o != nil {
+			p.Openings[o[1]] = o[2]
+		}
 		if s := sizeRe.FindStringSubmatch(line); s != nil {
 			if v, ok := parseVec3(s[2]); ok {
 				p.Sizes[s[1]] = v
@@ -318,10 +328,11 @@ func Parse(text string) Parsed {
 }
 
 var (
-	versionRe = regexp.MustCompile(`circuit_sketch = "((?:[^"\\]|\\.)*)"; circuit_version = (\d+);`)
-	assignRe  = regexp.MustCompile(`^([A-Za-z_][A-Za-z0-9_]*) = `)
-	wiringRe  = regexp.MustCompile(`^circuit_wiring = "((?:[^"\\]|\\.)*)";`)
-	sizeRe    = regexp.MustCompile(`^([A-Za-z_][A-Za-z0-9_]*)_size = \[([^\]]*)\];`)
+	versionRe  = regexp.MustCompile(`circuit_sketch = "((?:[^"\\]|\\.)*)"; circuit_version = (\d+);`)
+	assignRe   = regexp.MustCompile(`^([A-Za-z_][A-Za-z0-9_]*) = `)
+	wiringRe   = regexp.MustCompile(`^circuit_wiring = "((?:[^"\\]|\\.)*)";`)
+	sizeRe     = regexp.MustCompile(`^([A-Za-z_][A-Za-z0-9_]*)_size = \[([^\]]*)\];`)
+	openingsRe = regexp.MustCompile(`^([A-Za-z_][A-Za-z0-9_]*)_openings = (.*);`)
 )
 
 // VariableFor names the circuit.scad variable that holds an unknown's value, or "" when the
@@ -353,6 +364,7 @@ type Changes struct {
 	Added       []string     // identifiers of parts that are new
 	Removed     []string     // identifiers of parts that are gone
 	Sizes       []SizeChange // parts in both whose size changed
+	Openings    []string     // identifiers of parts in both whose openings changed
 	WiringFrom  string       // the previous wiring, when it changed
 }
 
@@ -379,6 +391,11 @@ func Diff(prev, next Parsed) Changes {
 			c.Removed = append(c.Removed, id)
 		}
 	}
+	for _, id := range sortedKeys(next.Sizes) {
+		if old, ok := prev.Openings[id]; ok && old != next.Openings[id] {
+			c.Openings = append(c.Openings, id)
+		}
+	}
 	if prev.Wiring != "" && prev.Wiring != next.Wiring {
 		c.WiringFrom = prev.Wiring
 	}
@@ -387,7 +404,7 @@ func Diff(prev, next Parsed) Changes {
 
 // Empty reports whether nothing in the parts or the wiring changed.
 func (c Changes) Empty() bool {
-	return len(c.Added) == 0 && len(c.Removed) == 0 && len(c.Sizes) == 0 && c.WiringFrom == ""
+	return len(c.Added) == 0 && len(c.Removed) == 0 && len(c.Sizes) == 0 && len(c.Openings) == 0 && c.WiringFrom == ""
 }
 
 func sortedKeys(m map[string][3]float64) []string {

@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/johnDorian/tinkerbench/openscad_viewer/internal/app"
 	"github.com/johnDorian/tinkerbench/openscad_viewer/internal/fritzing"
@@ -36,7 +37,7 @@ Name the physical pieces of a model: wrap each distinct piece in part("lid") (sh
 When the person comments on a face, edge or point of the model, the comment carries an anchor: part, kind (face, edge or point), point in model mm. list_comments shows it. Comments with an anchor and no line of code are model-only: answer them with reply_comment and resolve them; they can't be applied as suggestions.
 Renders on the server use OpenSCAD %s (CGAL, can be slow): use $fn of 32-96 for curves and avoid needless minkowski/hull over many objects.
 To copy a real part: the person uploads a scan or photo of it (list_images shows what a project has, read_image looks at one), then measure_part returns its outline in millimetres - overall size, every step along it, and a circle fit for a rounded end - plus an annotated image of what was measured. Upload with upload_image (data or url) or, for a big file, curl -F file=@photo.jpg to the images endpoint. A flatbed scan at 600-1200 dpi carries its own scale; a phone photo needs grid_mm (graph paper, lines or dots), scale_ref_mm (one known length) or an explicit dpi, since a camera's recorded dpi is a default and is never a scale (list_images says which files it applies to). Crop to the part with crop instead of cutting the file. Measuring only sees the silhouette, so nothing in Z: ask the person for a caliper reading of the thickness, a boss height, a bore depth or a wall rather than guessing one - add_comment on the line that needs it is the way to ask.
-When import_circuit is listed, it copies a circuit from the Fritzing workbench into circuit.scad: the parts that go in a case (size, openings, what each needs) and the values nobody has measured yet, each with a typical value the file uses until it is measured. Design the case with include <circuit.scad> around its circuit_* modules and never retype the numbers; ask the person about each unknown line.`
+When import_circuit is listed, it copies a circuit from the Fritzing workbench into circuit.scad: the parts that go in a case (size, openings, what each needs) and the values nobody has measured yet, each with a typical value the file uses until it is measured. Design the case with include <circuit.scad> around its circuit_* modules (include, not use: only include brings the variables) and never retype the numbers; ask the person about each unknown line. get_project says circuit_stale: true when the Fritzing sketch has changed since the import (a moved sketch or a changed decision), so import_circuit again before relying on the case. Never edit circuit.scad: it is generated, and the next import overwrites any hand edit (write_file, edit_file and set_variables warn about this); keep case changes in other files.`
 
 type rpcReq struct {
 	JSONRPC string          `json:"jsonrpc"`
@@ -64,6 +65,9 @@ type Server struct {
 	instructions string
 	libs         func() *libdoc.Index // nil until SetLibraryPaths
 	circuit      *fritzing.Client     // nil unless SetFritzing: import_circuit is not offered
+	// circuitTimeout bounds the Fritzing lookup that get_project makes for circuit_stale, so a
+	// slow or stopped workbench never holds up the project read.
+	circuitTimeout time.Duration
 }
 
 // SetLibraryPaths sets the folders lookup_module indexes (OPENSCADPATH order). The index is
@@ -76,7 +80,7 @@ func (m *Server) SetLibraryPaths(roots []string) {
 // New creates the MCP server. uiURL and bed are only used in the instructions for the agent.
 func New(a *app.App, uiURL, bed, openscadVersion string) *Server {
 	base := strings.TrimRight(uiURL, "/")
-	return &Server{app: a, base: base, instructions: fmt.Sprintf(instructionsTmpl, uiURL, bed, openscadVersion)}
+	return &Server{app: a, base: base, instructions: fmt.Sprintf(instructionsTmpl, uiURL, bed, openscadVersion), circuitTimeout: circuitCheckTimeout}
 }
 
 func (m *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -252,7 +256,7 @@ func mcpTools(base string) []map[string]any {
 			obj(map[string]any{}), true, false),
 		tool("create_project", "Create a project with main.scad (source, or a small template) and render it. The web UI switches to it.",
 			obj(map[string]any{"name": proj, "description": str("What the part is for"), "source": str("Initial main.scad"), "by": source}, "name"), false, false),
-		tool("get_project", "A project's description, params, every source file with content, and the last render result (errors, warnings, echo, bounding box, volume).",
+		tool("get_project", "A project's description, params, every source file with content, and the last render result (errors, warnings, echo, bounding box, volume). When the project has circuit.scad, it also says whether that file is stale: circuit_stale is true when the Fritzing sketch it was imported from has changed since (circuit_check says why when it could not be checked).",
 			obj(map[string]any{"project": proj}, "project"), true, false),
 		tool("read_file", "Content of one source file, with line numbers if numbered=true (OpenSCAD errors cite line numbers).",
 			obj(map[string]any{"project": proj, "file": file, "numbered": map[string]any{"type": "boolean"}}, "project"), true, false),
@@ -507,7 +511,15 @@ func (m *Server) call(ctx context.Context, name string, raw map[string]any) ([]a
 		if err != nil {
 			return nil, err
 		}
-		return []any{jsonText(map[string]any{"project": info, "files": files, "last_render": summary(m.app.LastRender(p)), "open_comments": comments})}, nil
+		res := map[string]any{"project": info, "files": files, "last_render": summary(m.app.LastRender(p)), "open_comments": comments}
+		circ, err := m.circuitStatus(ctx, p)
+		if err != nil {
+			return nil, err
+		}
+		for k, v := range circ {
+			res[k] = v
+		}
+		return []any{jsonText(res)}, nil
 
 	case "read_file":
 		c, err := m.app.Store.ReadFile(p, a.file())
@@ -528,7 +540,8 @@ func (m *Server) call(ctx context.Context, name string, raw map[string]any) ([]a
 			return nil, errors.New("content is required")
 		}
 		res, err := m.app.WriteFile(ctx, p, a.file(), a.str("content"), a.by(), a.str("note"), a.mode())
-		return saved(res, err)
+		out, err := saved(res, err)
+		return withHandWarning(a.file(), out, err)
 
 	case "edit_file":
 		edits, numbered, err := a.edits()
@@ -536,7 +549,8 @@ func (m *Server) call(ctx context.Context, name string, raw map[string]any) ([]a
 			return nil, err
 		}
 		res, err := m.app.EditFile(ctx, p, a.file(), edits, numbered, a.by(), a.str("note"), a.mode())
-		return savedEdit(res, err)
+		out, err := savedEdit(res, err)
+		return withHandWarning(a.file(), out, err)
 
 	case "set_variables":
 		values, ok := a["values"].(map[string]any)
@@ -544,7 +558,8 @@ func (m *Server) call(ctx context.Context, name string, raw map[string]any) ([]a
 			return nil, errors.New("values is required: an object of variable name -> value, e.g. {\"wall\": 2.4}")
 		}
 		res, err := m.app.SetVariables(ctx, p, a.file(), values, a.by(), a.str("note"), a.mode())
-		return savedEdit(res, err)
+		out, err := savedEdit(res, err)
+		return withHandWarning(a.file(), out, err)
 
 	case "delete_file":
 		res, err := m.app.DeleteFile(ctx, p, a.str("file"), a.by(), app.RenderSync)
