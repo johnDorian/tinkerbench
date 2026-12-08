@@ -12,9 +12,11 @@ import (
 	"math"
 	"net/http"
 	"strings"
+	"sync"
 
 	"github.com/johnDorian/tinkerbench/openscad_viewer/internal/app"
 	"github.com/johnDorian/tinkerbench/openscad_viewer/internal/imaging"
+	"github.com/johnDorian/tinkerbench/openscad_viewer/internal/libdoc"
 	"github.com/johnDorian/tinkerbench/openscad_viewer/internal/measure"
 	"github.com/johnDorian/tinkerbench/openscad_viewer/internal/project"
 	"github.com/johnDorian/tinkerbench/openscad_viewer/internal/render"
@@ -23,7 +25,7 @@ import (
 var mcpVersions = []string{"2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"}
 
 const instructionsTmpl = `OpenSCAD workbench for designing 3D-printable parts. A person watches the web UI (%s): it shows the code and the rendered model live, so they see every change you make.
-Each project is a folder of .scad files; main.scad is rendered. Other files can be used from it with include <x.scad> / use <x.scad>. Libraries installed: BOSL2 (include <BOSL2/std.scad>).
+Each project is a folder of .scad files; main.scad is rendered. Other files can be used from it with include <x.scad> / use <x.scad>. Libraries installed: BOSL2 (include <BOSL2/std.scad>). Before using a library module or function you have not looked up in this session, call lookup_module with its name for the usage, arguments and defaults rather than guessing them; lookup_module with query finds one by what it does (e.g. "thread", "screw hole").
 Units are millimetres, Z is up, the print bed is the XY plane at z=0; keep parts on the bed (min z = 0) and inside a %s mm bed.
 Workflow: create_project or get_project -> write_file / edit_file (renders automatically and returns errors, warnings, echo() output and the bounding box) -> snapshot to look at the result -> iterate.
 Put tunable dimensions as top-level variables (customizer style) at the top of main.scad; set_variables saves new values for them, and render with params tries values without saving.
@@ -58,6 +60,14 @@ type Server struct {
 	app          *app.App
 	base         string // public address of the server, without a trailing slash
 	instructions string
+	libs         func() *libdoc.Index // nil until SetLibraryPaths
+}
+
+// SetLibraryPaths sets the folders lookup_module indexes (OPENSCADPATH order). The index is
+// built in the background now, so the first lookup does not wait for it.
+func (m *Server) SetLibraryPaths(roots []string) {
+	m.libs = sync.OnceValue(func() *libdoc.Index { return libdoc.Load(roots) })
+	go m.libs()
 }
 
 // New creates the MCP server. uiURL and bed are only used in the instructions for the agent.
@@ -288,6 +298,11 @@ func mcpTools(base string) []map[string]any {
 			obj(map[string]any{"project": proj, "image": image, "by": source}, "project", "image"), false, true),
 		tool("list_parts", "The named parts of the model (part() calls in the source) with their source line, bounding box and triangle count, the features (feature() points, absolute mm) and whether part renders are still running (pending). The web viewer shows the same. An unlabelled entry means geometry outside every part.",
 			obj(map[string]any{"project": proj}, "project"), true, false),
+		tool("lookup_module", "Documentation of the OpenSCAD libraries installed on the server (BOSL2, workbench.scad): with name, a module, function or constant's usage lines, arguments with their defaults (BOSL2 marks the ones that must be passed by name), the include it needs, description and an example; several names may be given comma-separated. With query, a list of the entries whose name, synopsis, topics or description contain those words. Look a module up before using it instead of guessing its arguments.",
+			obj(map[string]any{"name": str("Module, function or constant name, e.g. cuboid or threaded_rod; several comma-separated"),
+				"query": str("Words to search for, e.g. \"thread\" or \"screw hole\""),
+				"full":  map[string]any{"type": "boolean", "description": "Whole description and every example (default: description cut at 1500 characters, first example only)"},
+				"limit": map[string]any{"type": "integer", "description": "query: most results, default 20, max 100"}}), true, false),
 		tool("measure_part", measureDesc+"\n"+matSentence(base), obj(map[string]any{"project": proj, "image": image,
 			"dpi":          num("Resolution in dpi, for a scan whose file records none or whose recorded value you do not trust. The file's own dpi is a scale only when it is a scanner's: a camera's (Make/Model in the file, reported as dpi_usable false) is a default and is never used; pass dpi, grid_mm or scale_ref_mm instead"),
 			"grid_mm":      num("Graph paper pitch in mm, for a photo on squared paper, lines or dots; the scale is recovered from the grid. A phone photo is not flat, so the pitch is taken where the part is"),
@@ -709,6 +724,9 @@ func (m *Server) call(ctx context.Context, name string, raw map[string]any) ([]a
 		}
 		return []any{text("deleted " + a.image())}, nil
 
+	case "lookup_module":
+		return m.lookupModule(a)
+
 	case "measure_part":
 		res, err := m.app.Measure(p, a.image(), a.measureOptions())
 		if err != nil {
@@ -849,4 +867,53 @@ func jsonText(v any) map[string]any {
 	enc.SetIndent("", "  ")
 	enc.Encode(v)
 	return text(strings.TrimSuffix(sb.String(), "\n"))
+}
+
+// lookupModule answers lookup_module: entries by name, or a search by query.
+func (m *Server) lookupModule(a args) ([]any, error) {
+	if m.libs == nil {
+		return nil, errors.New("no library documentation on this server")
+	}
+	ix := m.libs()
+	names, query := strings.TrimSpace(a.str("name")), strings.TrimSpace(a.str("query"))
+	switch {
+	case names == "" && query == "":
+		return nil, errors.New("give name (e.g. cuboid) or query (e.g. thread)")
+	case names != "" && query != "":
+		return nil, errors.New("give name or query, not both")
+	}
+	if query != "" {
+		limit := min(max(intOr(a, "limit", 20), 1), 100)
+		hits := ix.Search(query, limit)
+		if len(hits) == 0 {
+			return []any{text(fmt.Sprintf("nothing in %d library files matches %q; try other words or fewer of them", ix.Files, query))}, nil
+		}
+		lines := make([]string, len(hits))
+		for i, e := range hits {
+			lines[i] = e.Brief()
+		}
+		return []any{text(strings.Join(lines, "\n") + "\n\nlookup_module with name gives the details of one.")}, nil
+	}
+	var out []any
+	for _, n := range strings.Split(names, ",") {
+		if n = strings.TrimSpace(n); n == "" {
+			continue
+		}
+		found := ix.Lookup(n)
+		if len(found) == 0 {
+			msg := fmt.Sprintf("%s: not found in the installed libraries.", n)
+			if near := ix.Search(strings.ReplaceAll(strings.TrimSuffix(n, "()"), "_", " "), 8); len(near) > 0 {
+				msg += " Close matches:"
+				for _, e := range near {
+					msg += "\n  " + e.Brief()
+				}
+			}
+			out = append(out, text(msg))
+			continue
+		}
+		for _, e := range found {
+			out = append(out, text(ix.Format(e, a.boolean("full", false))))
+		}
+	}
+	return out, nil
 }

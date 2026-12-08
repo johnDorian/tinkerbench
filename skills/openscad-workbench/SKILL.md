@@ -22,7 +22,7 @@ The openscad MCP edits `.scad` projects on the workbench server and renders them
 - Start `main.scad` with `use <workbench.scad>`. Wrap each physical piece in `part("lid") { ... }` (short lowercase names, same name for the same piece) and mark holes and small details with `feature("M3 hole", [x, y, z])` (absolute model mm). `list_parts` then gives each part's bounding box and source line, and the person can comment on its faces, edges and points. Geometry outside every part renders but can't be selected: wrap it too.
 - Tunable dimensions are top-level variables at the top of `main.scad` (customizer style), never numbers inlined in geometry. `render` with `params` tries values without editing; `set_variables` saves them.
 - Units mm, Z up, the bed is the XY plane: keep every part at min z = 0 and inside the bed. Lay out multi-part models side by side in print orientation.
-- BOSL2 is installed (`include <BOSL2/std.scad>`). Use `$fn` 32-96; avoid `minkowski` and `hull` over many objects (slow renders).
+- BOSL2 is installed (`include <BOSL2/std.scad>`). Don't write BOSL2 calls from memory: `lookup_module` with the name (`cuboid`, several comma-separated) gives its usage, arguments and defaults (which must be passed by name) and the include it needs (threads, screws and gears need more than `std.scad`); `lookup_module` with `query` ("thread", "screw hole") finds the module for a job. Use `$fn` 32-96; avoid `minkowski` and `hull` over many objects (slow renders).
 - Fit checks belong in the model as `assert()` with an `echo()` of the number, so a later change re-runs them.
 
 ## Comments from the person

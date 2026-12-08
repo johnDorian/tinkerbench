@@ -20,6 +20,19 @@
 // so no OpenSCAD command line flag for $ variables is needed. Unset $only_part renders
 // everything; $only_part == name renders that part only; any other value renders no part.
 
+// Module: part()
+// Synopsis: Names one physical piece of the model, so the viewer can show, select and comment on it.
+// Usage:
+//   use <workbench.scad>
+//   part(name) CHILDREN;
+// Arguments:
+//   name = Short lowercase name of the piece, e.g. "lid"; the same name for the same piece.
+// Description:
+//   Every piece belongs in a part, including the plain geometry of a one-piece model.
+//   A part can be the first child of difference(), but not a subtracted child. Parts do not nest:
+//   an inner part() belongs to the outer one and is ignored with a warning.
+// Example:
+//   part("lid") cube([40, 30, 2]);
 module part(name) {
   if (name == "__rest__" || name == "(unlabelled)") {
     echo(str("WORKBENCH WARNING: part(\"", name, "\") is a reserved name; rendered as plain geometry"));
@@ -44,6 +57,16 @@ module __wb_nested(name, outer) {
   children();
 }
 
+// Module: feature()
+// Synopsis: Names a point of the model (a hole, chamfer, mounting point); renders nothing.
+// Usage:
+//   use <workbench.scad>
+//   feature(name, at);
+// Arguments:
+//   name = What the point is, e.g. "M3 hole".
+//   at = [x, y, z] in ABSOLUTE model mm: OpenSCAD can't report the current transform, so compute it yourself.
+// Example:
+//   feature("M3 hole", [10, 5, 0]);
 module feature(name, at) {
   echo(str("FEATURE:", name, ":", at));
 }

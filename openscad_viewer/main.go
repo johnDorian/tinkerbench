@@ -14,6 +14,8 @@
 //	OPENSCAD_ARGS      extra openscad arguments for every run, e.g. --backend=manifold (default none)
 //
 // The helper library (workbench.scad) is written to DATA_DIR/lib at start-up and put on OPENSCADPATH.
+// lookup_module documents the libraries in DATA_DIR/lib, on OPENSCADPATH and in OpenSCAD's
+// default library folders.
 package main
 
 import (
@@ -52,6 +54,16 @@ func env(k, def string) string {
 	return def
 }
 
+// libraryPaths are the folders OpenSCAD looks for libraries in: the workbench's own, then
+// OPENSCADPATH, then the user and system defaults. lookup_module documents what is there.
+func libraryPaths(libDir string) []string {
+	paths := append([]string{libDir}, filepath.SplitList(os.Getenv("OPENSCADPATH"))...)
+	if home, err := os.UserHomeDir(); err == nil {
+		paths = append(paths, filepath.Join(home, ".local", "share", "OpenSCAD", "libraries"))
+	}
+	return append(paths, "/usr/local/share/openscad/libraries", "/usr/share/openscad/libraries")
+}
+
 func main() {
 	dataDir := env("DATA_DIR", "data")
 	store, err := project.Open(filepath.Join(dataDir, "projects"))
@@ -79,6 +91,7 @@ func main() {
 	a := app.New(store, renderer, events.NewHub())
 	publicURL := env("PUBLIC_URL", "http://localhost:8020")
 	m := mcp.New(a, publicURL, fmt.Sprintf("%gx%g", bed[0], bed[1]), version)
+	m.SetLibraryPaths(libraryPaths(renderer.LibDir))
 	web, err := fs.Sub(webFS, "web/dist")
 	if err != nil {
 		log.Fatal(err)
