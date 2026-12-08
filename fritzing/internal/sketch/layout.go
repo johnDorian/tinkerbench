@@ -88,9 +88,12 @@ func (r LayoutReport) Count(level string) int {
 // rect is an axis-aligned rectangle in scene px.
 type rect struct{ x0, y0, x1, y1 float64 }
 
+// overlapEpsPx is how far two rectangles may overlap (px) before they count as overlapping: touching
+// edges, and float noise, do not. The perfboard placement uses the same figure for board edges.
+const overlapEpsPx = 0.01
+
 func (a rect) overlaps(b rect) bool {
-	const eps = 0.01 // px; touching edges do not count
-	return a.x0 < b.x1-eps && b.x0 < a.x1-eps && a.y0 < b.y1-eps && b.y0 < a.y1-eps
+	return a.x0 < b.x1-overlapEpsPx && b.x0 < a.x1-overlapEpsPx && a.y0 < b.y1-overlapEpsPx && b.y0 < a.y1-overlapEpsPx
 }
 
 // hitBySegment reports whether the segment p-q passes through the rectangle.
@@ -154,10 +157,13 @@ func intersect(a, b seg) (x, y float64, ok bool) {
 	return a.x1 + t*(a.x2-a.x1), a.y1 + t*(a.y2-a.y1), true
 }
 
+// isBase says whether a part is a board the others sit on (breadboard, perfboard, stripboard, PCB):
+// parts on it do not count as overlapping it, and its holes are not checked as pins.
 func isBase(module, title string) bool {
 	m, t := strings.ToLower(module), strings.ToLower(strings.TrimSpace(title))
-	return strings.Contains(m, "breadboard") || strings.Contains(m, "pcb") && strings.Contains(m, "rect") ||
-		strings.Contains(t, "breadboard") || strings.HasPrefix(t, "pcb")
+	return strings.Contains(m, "breadboard") || strings.Contains(m, "perfboard") || strings.Contains(m, "stripboard") ||
+		strings.Contains(m, "pcb") && strings.Contains(m, "rect") ||
+		strings.Contains(t, "breadboard") || strings.HasPrefix(t, "pcb") || strings.HasPrefix(t, "perfboard") || strings.HasPrefix(t, "stripboard")
 }
 
 // partRect is a part's bounding box in a view, from its artwork and transform.
@@ -293,7 +299,8 @@ func (s *Sketch) model(res Resolver, view string) *lmodel {
 			continue
 		}
 		p := lpart{in: i, box: aabb(mt, 0, 0, inf.W, inf.H), base: isBase(i.module, i.title), pins: map[string]rect{}}
-		if f, _, err := e.fzp(i.module); err == nil {
+		if f, _, err := e.fzp(i.module); err == nil && !p.base {
+			// the pins of a board are never looked at (a board of holes has thousands): only parts
 			for _, c := range f.Connectors {
 				if r, ok := e.pinRect(i, view, c.ID); ok {
 					p.pins[c.ID] = r

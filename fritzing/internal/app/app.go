@@ -370,6 +370,10 @@ func (r *resolver) FZP(moduleID string) (*parts.FZP, string, error) {
 	if r.users.Has(moduleID) {
 		return r.users.FZP(moduleID)
 	}
+	if cols, rows, ok := parts.PerfboardSize(moduleID); ok {
+		f, _ := parts.PerfboardFZP(cols, rows)
+		return f, parts.PerfboardFZPPath(moduleID), nil
+	}
 	if r.cat == nil {
 		return nil, "", errors.New("no parts library")
 	}
@@ -390,6 +394,13 @@ func (r *resolver) SVG(moduleID, view string) ([]byte, error) {
 	}
 	if r.users.Has(moduleID) {
 		return r.users.SVG(moduleID, view)
+	}
+	if cols, rows, ok := parts.PerfboardSize(moduleID); ok {
+		if view != parts.Breadboard {
+			return nil, fmt.Errorf("part %q has no %s image", moduleID, view)
+		}
+		svg, _ := parts.PerfboardSVG(cols, rows)
+		return svg, nil
 	}
 	if r.cat == nil {
 		return nil, errors.New("no parts library")

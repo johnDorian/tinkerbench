@@ -219,6 +219,9 @@ type Part struct {
 
 // Get returns a part by module id.
 func (c *Catalog) Get(moduleID string) (*Part, error) {
+	if p, ok := perfboardPart(moduleID); ok { // any size, not only the ones the database lists
+		return p, nil
+	}
 	var id int64
 	var p Part
 	var replaced, path string
@@ -315,6 +318,10 @@ func (c *Catalog) strings(q string, args ...any) ([]string, error) {
 
 // FZP reads and parses a part's definition file.
 func (c *Catalog) FZP(moduleID string) (*FZP, string, error) {
+	if cols, rows, ok := PerfboardSize(moduleID); ok {
+		f, _ := PerfboardFZP(cols, rows)
+		return f, PerfboardFZPPath(moduleID), nil
+	}
 	p, err := c.Get(moduleID)
 	if err != nil {
 		return nil, "", err
@@ -338,6 +345,13 @@ func (c *Catalog) FZP(moduleID string) (*FZP, string, error) {
 
 // SVG returns the artwork of a part in one view (breadboard, schematic, pcb) or "icon".
 func (c *Catalog) SVG(moduleID, view string) ([]byte, error) {
+	if cols, rows, ok := PerfboardSize(moduleID); ok {
+		if view != Breadboard {
+			return nil, fmt.Errorf("part %q has no %s image: %w", moduleID, view, ErrNotFound)
+		}
+		b, _ := PerfboardSVG(cols, rows)
+		return b, nil
+	}
 	viewid := map[string]int{"icon": 0, Breadboard: 1, Schematic: 2, PCB: 3}
 	id, ok := viewid[view]
 	if !ok {

@@ -3,7 +3,6 @@ package sketch
 import (
 	"bytes"
 	"encoding/xml"
-	"io"
 	"math"
 	"regexp"
 	"strings"
@@ -224,6 +223,7 @@ type SVGInfo struct {
 	sx, sy   float64
 	vbX, vbY float64
 	data     []byte
+	index    boxIndex // built on first use, see boxes
 }
 
 func unitToPx(v string, illustrator bool) (float64, bool) {
@@ -337,16 +337,34 @@ func (s *SVGInfo) Pin(svgID, terminalID, legID string) (x, y float64, ok bool) {
 
 // elementBox finds the element with id and returns its bounding box in the SVG's user units.
 func (s *SVGInfo) elementBox(id string) (box, bool) {
+	b, ok := s.boxes()[id]
+	return b, ok
+}
+
+// boxIndex maps every element id to the bounding box of that element and what is inside it.
+type boxIndex map[string]box
+
+// boxes reads the artwork once and keeps the boxes: a board of holes has hundreds of pins, and every
+// pin lookup used to rescan the whole file. The first element with an id is the one that counts.
+func (s *SVGInfo) boxes() boxIndex {
+	if s.index != nil {
+		return s.index
+	}
+	type frame struct {
+		id    string
+		track bool // the first element with this id: its box is kept
+		m     aff
+		b     box
+	}
+	idx := boxIndex{}
+	seen := map[string]bool{}
 	dec := xml.NewDecoder(bytes.NewReader(s.data))
 	dec.Strict = false
-	stack := []aff{identity}
-	var target aff
-	depth, found := 0, false
-	var b box
+	stack := []frame{{m: identity}}
 	for {
 		tok, err := dec.Token()
-		if err == io.EOF || err != nil {
-			return b, found && b.any
+		if err != nil {
+			break // end of the document (or broken XML: keep what was read)
 		}
 		switch t := tok.(type) {
 		case xml.StartElement:
@@ -354,26 +372,39 @@ func (s *SVGInfo) elementBox(id string) (box, bool) {
 			for _, a := range t.Attr {
 				at[a.Name.Local] = a.Value
 			}
-			m := stack[len(stack)-1]
+			m := stack[len(stack)-1].m
 			if tr := at["transform"]; tr != "" {
 				m = mul(m, parseTransform(tr))
 			}
-			stack = append(stack, m)
-			if !found && at["id"] == id {
-				found, target, depth = true, m, len(stack)
+			f := frame{id: at["id"], m: m}
+			if f.id != "" && !seen[f.id] {
+				seen[f.id], f.track = true, true
 			}
-			if found {
-				// the element itself, and shapes nested inside it when it is a group
-				addShape(&b, t.Name.Local, at, m)
-				_ = target
+			// the element itself, and every shape inside it, counts for each element around it
+			addShape(&f.b, t.Name.Local, at, m)
+			if f.b.any {
+				for k := range stack {
+					if stack[k].b.any {
+						stack[k].b.add(f.b.minX, f.b.minY)
+						stack[k].b.add(f.b.maxX, f.b.maxY)
+					} else {
+						stack[k].b = f.b
+					}
+				}
 			}
+			stack = append(stack, f)
 		case xml.EndElement:
-			if found && len(stack) == depth {
-				return b, b.any
+			if len(stack) > 1 {
+				top := stack[len(stack)-1]
+				stack = stack[:len(stack)-1]
+				if top.track && top.b.any {
+					idx[top.id] = top.b
+				}
 			}
-			stack = stack[:len(stack)-1]
 		}
 	}
+	s.index = idx
+	return idx
 }
 
 func addShape(b *box, name string, at map[string]string, m aff) {

@@ -185,7 +185,14 @@ var builtins = map[string]bool{
 	"PerfboardModuleID": true, "StripboardModuleID": true, "Stripboard2ModuleID": true,
 }
 
-func builtin(id string) bool { return builtins[id] }
+// builtin reports whether Fritzing generates the part itself: the list above, or a perfboard of any
+// size (its module id is <columns>.<rows>PerfboardModuleID).
+func builtin(id string) bool {
+	if _, _, ok := parts.PerfboardSize(id); ok {
+		return true
+	}
+	return builtins[id]
+}
 
 // moduleRefs returns the moduleIdRef of every <instance> without parsing the whole sketch again.
 func moduleRefs(fz string) []string {
@@ -227,6 +234,9 @@ func scanLog(log string, modules []string) (errs, warns []string) {
 		if strings.Contains(low, "module id") && !mentions(l, modules) {
 			continue // Fritzing grumbles about library parts it has no database row for; not our sketch
 		}
+		if strings.Contains(low, "module id") && strings.Contains(low, "not found in database") && mentionsPerfboard(l) {
+			continue // a perfboard is drawn from its own artwork; Fritzing has no database row for its size id
+		}
 		switch {
 		case strings.Contains(low, "missing part"), strings.Contains(low, "could not load"), strings.Contains(low, "cannot load"),
 			strings.Contains(low, "unable to"), strings.Contains(low, "unknown module"), strings.Contains(low, "not found"),
@@ -236,6 +246,16 @@ func scanLog(log string, modules []string) (errs, warns []string) {
 		}
 	}
 	return errs, warns
+}
+
+// mentionsPerfboard reports whether a line of Fritzing's log names a perfboard module id.
+func mentionsPerfboard(l string) bool {
+	for _, f := range strings.Fields(l) {
+		if parts.IsPerfboardID(strings.Trim(f, `'".,:;()`)) {
+			return true
+		}
+	}
+	return false
 }
 
 func tail(s string, n int) string {

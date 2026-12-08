@@ -274,7 +274,7 @@ func (n *namer) short(pin string) string {
 }
 
 func (n *namer) isBreadboard(module string) bool {
-	if strings.Contains(strings.ToLower(module), "breadboard") {
+	if m := strings.ToLower(module); strings.Contains(m, "breadboard") || strings.Contains(m, "perfboard") {
 		return true
 	}
 	if f := n.load(module); f != nil {

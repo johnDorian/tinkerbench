@@ -166,6 +166,11 @@ func (e *editor) nextFreeX(view string) (x, top float64) {
 
 // AddPart places a part from the library in the sketch and returns its title.
 func (s *Sketch) AddPart(res Resolver, moduleID string, o AddOptions) (string, error) {
+	moduleID, props, err := perfboardRequest(moduleID, o.Properties)
+	if err != nil {
+		return "", err
+	}
+	o.Properties = props
 	f, fzpPath, err := res.FZP(moduleID)
 	if err != nil {
 		return "", err
@@ -327,6 +332,14 @@ func (s *Sketch) SetProperty(ref, name, value string) error {
 	}
 	if i.isWire {
 		return fmt.Errorf("%s is a wire", ref)
+	}
+	if name == "size" && parts.IsPerfboardID(i.module) {
+		// a perfboard's size is also its module id; the property is then written as columns.rows
+		norm, err := s.resizePerfboard(i, value)
+		if err != nil {
+			return err
+		}
+		value = norm
 	}
 	for _, p := range i.n.Kids("property") {
 		if p.Attr("name") == name {

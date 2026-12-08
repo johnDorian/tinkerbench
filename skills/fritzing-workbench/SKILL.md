@@ -33,6 +33,20 @@ The fritzing MCP edits Fritzing 0.9.6 sketches on the workbench server and rende
    - If `check_circuit` / `diff_versions` are missing from the tool list, the MCP client has not refreshed since the server was updated: start a new session.
 7. When it works: `set_notes` (purpose, power, build steps, what to verify on the real parts, firmware pins), then `get_wiring` to read it back. Notes go stale when the sketch changes (`get_wiring` says so); refresh them.
 
+## Perfboards
+
+For a hand-built prototype on perfboard, don't place the parts by hand: agents are poor at it.
+
+1. `add_part` module `30.20PerfboardModuleID` with properties `{"size": "12.8"}` (12 columns by 8 rows; 5 to 199 each). Breadboard view only.
+2. Add the parts and the wires between their pins in the breadboard view (`connect`; the wires may run from pin to pin, the parts' positions don't matter yet).
+3. `place_on_perfboard` with the default dry run. Read the before/after numbers, the `skipped` list and the notes. A part skipped for "not on a 2.54 mm grid" (2 mm modules) cannot go on the board: say so to the person. "No room" or a suggested size means the board is too small: `set_property size` on it (refused if something is plugged in the holes it would drop).
+4. Keep parts that are already right with `fixed`, and place only some with `parts`.
+5. Apply with `dry_run=false`. Then `tidy_view` and `check_layout`, and `check_circuit` on the nets. Pins in adjacent holes are not connected; only the wires and parts in the same hole are.
+
+A placed part's whole body lies on the board, and a part with bendable legs (pins drawn off its body, like a ceramic capacitor) keeps the holes under its legs free.
+
+Stripboards are refused by `place_on_perfboard`: place their parts with `move_part` and connect them by hand.
+
 ## Reading the findings
 
 - `check_layout` **error** (pin-contact: pins of different nets touch): fix always.

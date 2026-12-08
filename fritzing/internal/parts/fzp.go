@@ -30,6 +30,19 @@ type FZP struct {
 			ConnectorID string `xml:"connectorId,attr"`
 		} `xml:"nodeMember"`
 	} `xml:"buses>bus"`
+
+	byID map[string]int // connector id -> index into Connectors (see indexConnectors)
+}
+
+// indexConnectors records where each connector id is, so a lookup does not scan a board of thousands
+// of holes. Connector checks the entry before using it, so a stale index only costs a scan.
+func (f *FZP) indexConnectors() {
+	f.byID = make(map[string]int, len(f.Connectors))
+	for i := range f.Connectors {
+		if _, dup := f.byID[f.Connectors[i].ID]; !dup {
+			f.byID[f.Connectors[i].ID] = i
+		}
+	}
 }
 
 type fzpView struct {
@@ -86,6 +99,7 @@ func ParseFZP(b []byte) (*FZP, error) {
 		return nil, fmt.Errorf("parse fzp: no moduleId")
 	}
 	f.Title = strings.TrimSpace(f.Title)
+	f.indexConnectors()
 	return &f, nil
 }
 
@@ -122,6 +136,9 @@ func (f *FZP) Image(view string) string {
 
 // Connector looks a pin up by id ("connector3") or, if no id matches, by a unique name ("anode").
 func (f *FZP) Connector(idOrName string) (*FZPConnector, error) {
+	if i, ok := f.byID[idOrName]; ok && i < len(f.Connectors) && f.Connectors[i].ID == idOrName {
+		return &f.Connectors[i], nil
+	}
 	for i := range f.Connectors {
 		if f.Connectors[i].ID == idOrName {
 			return &f.Connectors[i], nil

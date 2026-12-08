@@ -29,6 +29,7 @@ In a schematic drawn in Fritzing itself, ground symbols, power symbols of the sa
 Units are millimetres, y grows downwards. Positions are the top-left corner of the part as drawn, after rotation (what check_layout reports); move_part with connector places a pin instead, which is the easy way to line one pin up with another. A part left without a position is put to the right of the others in that view. Parts have titles (LED1, R1): use them to refer to a part. Connectors are named by id (connector0) or by name from get_part (anode); ids are safest because several pins can share a name.
 Parts whose shape depends on properties set them with add_part properties or set_property (resistor: resistance "220", ceramic capacitor: capacitance, LED: color, pin headers: pins). get_part lists the properties a part has and search_parts can filter on them (properties={"package":"THT"}); property_values shows which values exist. A common part number missing from the library (2N2222, 1N4001, BC547) finds the generic part; such a hit carries an alias note: set the part number property. get_part also gives each view's size in mm and, for pcb, the board outline.
 For a breadboard, add the breadboard part, place parts so their pins sit in its holes and connect pins with breadboard wires; for a PCB add a board part (search "PCB") first and connect with traces (side bottom = copper0, top = copper1).
+For a perfboard (a board of holes on a 0.1 in grid): add_part with module_id 30.20PerfboardModuleID and properties {"size": "12.8"} (12 columns by 8 rows; set_property size changes it later). Agents are poor at placing parts by hand, so use place_on_perfboard: it searches for holes for every part (turns included), plugs their pins in and keeps wire length, crossings and size low. Dry run first, then save; connect the pins that need wires, then tidy_view and check_layout.
 Every save is a version: list_versions / restore_version undo mistakes. Pass by (your name) on writes so the history shows who changed what. For anything the tools cannot do, read_file / edit_file / write_file work on the raw XML (it is validated before it is saved); custom parts are .fzp and .svg files in the project.`
 
 type rpcReq struct {
@@ -202,7 +203,7 @@ func mcpTools() []map[string]any {
 			obj(map[string]any{"project": proj}, "project"), true, false),
 		tool("describe_sketch", "What is in the sketch: every part with module_id, properties and position per view, every wire with its two ends, and the nets (groups of pins that are connected) per view. Use it to check the circuit.",
 			obj(map[string]any{"project": proj}, "project"), true, false),
-		tool("add_part", "Put a part from the library into the sketch, in every view the part has, and render. Returns the part's title. Find module_id with search_parts.",
+		tool("add_part", "Put a part from the library into the sketch, in every view the part has, and render. Returns the part's title. Find module_id with search_parts. A perfboard takes any size: module 30.20PerfboardModuleID with properties {\"size\": \"12.8\"} is 12 columns by 8 rows (5 to 199 each).",
 			obj(map[string]any{"project": proj, "module_id": str("From search_parts"), "title": str("Default: the part's label + a number (LED1, R2)"),
 				"properties": props,
 				"positions":  map[string]any{"type": "object", "description": `Top-left corner in mm per view, e.g. {"schematic": {"x": 30, "y": 10}}; views left out are placed automatically`, "additionalProperties": map[string]any{"type": "object", "properties": map[string]any{"x": number(""), "y": number("")}}},
@@ -223,7 +224,12 @@ func mcpTools() []map[string]any {
 				"render": doRender, "by": by}, "project", "wire"), false, false),
 		tool("tidy_view", "Re-route every wire of a view orthogonally (shortest first, never moves parts) and return before/after numbers (crossings, orthogonal share, wire length, tidiness). dry_run (default true) only proposes; set dry_run=false to save it as one version. Wires that cannot be routed legally are left alone and listed with the reason.",
 			obj(map[string]any{"project": proj, "view": view, "dry_run": map[string]any{"type": "boolean", "description": "Default true: do not save"}, "render": doRender, "by": by}, "project", "view"), false, false),
-		tool("set_property", "Set a property of a part (resistance, color, pins, ...); value \"\" removes it. Fritzing regenerates the artwork of parts that depend on it.",
+		tool("place_on_perfboard", "Find holes on a perfboard for the parts and plug them in. A search over the turn of each part and the hole of its first pin: every pin lands in a hole, no two parts share a hole, no part covers a hole another covers, and the wire length (minimum spanning trees of the nets, in holes), crossings between nets and the used area are as low as the search finds (fixed seed: the same sketch gives the same layout). board: title of the perfboard (default: the only one). parts: titles to place (default every part in the breadboard view except boards). fixed: titles to keep where they are. A part whose pins are not on a 2.54 mm grid in any turn is left where it is and the reason is given. dry_run (default true) reports the layout with numbers before and after; dry_run=false saves it as one version: parts move and turn (wires follow) and every pin is recorded as plugged into its hole. After saving: connect the pins that need wires, then tidy_view and check_layout.",
+			obj(map[string]any{"project": proj, "board": ref, "parts": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Titles to place"},
+				"fixed":   map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Titles to keep where they are"},
+				"seed":    integer("Seed of the search, default 1"),
+				"dry_run": map[string]any{"type": "boolean", "description": "Default true: report only, do not save"}, "render": doRender, "by": by}, "project"), false, false),
+		tool("set_property", "Set a property of a part (resistance, color, pins, ...); value \"\" removes it. Fritzing regenerates the artwork of parts that depend on it. On a perfboard, size (\"12.8\") changes its holes: refused when a part or wire is plugged into a hole the new size would drop.",
 			obj(map[string]any{"project": proj, "part": ref, "name": str("Property name"), "value": str("New value"), "render": doRender, "by": by}, "project", "part", "name", "value"), false, false),
 		tool("rename_part", "Change a part's title.",
 			obj(map[string]any{"project": proj, "part": ref, "title": str("New title"), "render": doRender, "by": by}, "project", "part", "title"), false, false),
@@ -326,6 +332,19 @@ func (a args) via() []sketch.XY {
 			x, _ := args(m).float("x")
 			y, _ := args(m).float("y")
 			out = append(out, sketch.XY{X: x, Y: y})
+		}
+	}
+	return out
+}
+
+// strList reads a list of strings from an argument (anything else is left out).
+func strList(v any) []string {
+	var out []string
+	if l, ok := v.([]any); ok {
+		for _, x := range l {
+			if s, ok := x.(string); ok {
+				out = append(out, s)
+			}
 		}
 	}
 	return out
@@ -539,6 +558,23 @@ func (m *Server) call(ctx context.Context, name string, raw map[string]any) ([]a
 			return []any{jsonText(map[string]any{"dry_run": true, "result": res})}, nil
 		}
 		return m.edit(ctx, p, a, "tidied "+view, func(s *sketch.Sketch, r sketch.Resolver) (any, error) { return s.TidyView(r, view) })
+	case "place_on_perfboard":
+		seed := int64(1)
+		if n, ok := a.num("seed"); ok {
+			seed = int64(n)
+		}
+		opts := sketch.PerfboardOptions{Board: a.str("board"), Parts: strList(a["parts"]), Fixed: strList(a["fixed"]), Seed: seed}
+		if a.boolean("dry_run", true) {
+			res, err := m.app.Preview(p, func(s *sketch.Sketch, r sketch.Resolver) (any, error) { return s.PlaceOnPerfboard(r, opts) })
+			if err != nil {
+				return nil, err
+			}
+			return []any{jsonText(map[string]any{"dry_run": true, "result": res})}, nil
+		}
+		opts.Apply = true
+		return m.edit(ctx, p, a, "placed parts on a perfboard", func(s *sketch.Sketch, r sketch.Resolver) (any, error) {
+			return s.PlaceOnPerfboard(r, opts)
+		})
 	case "check_layout":
 		rep, err := m.app.CheckLayout(p, a.str("view"))
 		if err != nil {
