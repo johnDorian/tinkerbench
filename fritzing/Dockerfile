@@ -12,12 +12,15 @@ RUN npm run build
 # --- server: static Go binary (pure-Go SQLite) with the UI embedded ---
 FROM golang:1.26-bookworm AS build
 WORKDIR /src
+ENV CGO_ENABLED=0
+# The builder prunes cache mounts after a couple of days, so compiled stdlib and modules live
+# in ordinary layers (kept far longer, and only rebuilt when go.mod/go.sum change); the last
+# step then compiles just this app's own packages.
 COPY go.mod go.sum ./
-RUN --mount=type=cache,target=/go/pkg/mod go mod download
+RUN go mod download && go build std modernc.org/sqlite
 COPY . .
 COPY --from=web /web/dist ./web/dist
-RUN --mount=type=cache,target=/root/.cache/go-build --mount=type=cache,target=/go/pkg/mod \
-    CGO_ENABLED=0 go build -o /out/fritzing-viewer .
+RUN go build -o /out/fritzing-viewer .
 
 # --- run ---
 # Debian's Fritzing (0.9.6) and parts library; the server is an Intel Mac mini (2011), so plain amd64 images.

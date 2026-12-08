@@ -10,12 +10,17 @@ COPY --from=shared . /web-shared/
 RUN npm run build
 
 # --- server: static Go binary with the UI embedded ---
-FROM golang:1.24-bookworm AS build
+FROM golang:1.26-bookworm AS build
 WORKDIR /src
+ENV CGO_ENABLED=0
+# The builder prunes cache mounts after a couple of days, so compiled stdlib and modules live
+# in ordinary layers (kept far longer, and only rebuilt when go.mod/go.sum change); the last
+# step then compiles just this app's own packages.
+COPY go.mod ./
+RUN go build std
 COPY . .
 COPY --from=web /web/dist ./web/dist
-RUN --mount=type=cache,target=/root/.cache/go-build \
-    CGO_ENABLED=0 go build -o /out/openscad-viewer .
+RUN go build -o /out/openscad-viewer .
 
 # --- OpenSCAD libraries ---
 FROM alpine:3.20 AS libs
