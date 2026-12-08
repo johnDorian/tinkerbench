@@ -104,7 +104,8 @@ func (c *Catalogue) Lookup(id string) *Entry {
 }
 
 // Problems lists what makes an entry incomplete or wrong: missing name or kind, an unknown size
-// without a typical value and a question, openings or headers that do not lie on the object's face,
+// without a typical value and a question, openings without protrudes_mm or not lying on the object's
+// face, headers that are not on a face,
 // match rules that do not compile, and entries without match rules that are not marked manual.
 func (e *Entry) Problems() []string {
 	var out []string
@@ -174,6 +175,9 @@ func (e *Entry) Problems() []string {
 		where := fmt.Sprintf("openings[%d]", i)
 		if strings.TrimSpace(o.Kind) == "" {
 			bad("%s: kind missing", where)
+		}
+		if o.ProtrudesMM == nil || *o.ProtrudesMM < 0 {
+			bad("%s: protrudes_mm is needed (0 when the shell is flush with the face)", where)
 		}
 		if o.Face == nil || !ValidFace(*o.Face) {
 			bad("%s: face must be one of -x +x -y +y -z +z", where)

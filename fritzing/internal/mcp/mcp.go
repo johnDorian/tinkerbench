@@ -30,7 +30,7 @@ Units are millimetres, y grows downwards. Positions are the top-left corner of t
 Parts whose shape depends on properties set them with add_part properties or set_property (resistor: resistance "220", ceramic capacitor: capacitance, LED: color, pin headers: pins). get_part lists the properties a part has and search_parts can filter on them (properties={"package":"THT"}); property_values shows which values exist. A common part number missing from the library (2N2222, 1N4001, BC547) finds the generic part; such a hit carries an alias note: set the part number property. get_part also gives each view's size in mm and, for pcb, the board outline.
 For a breadboard, add the breadboard part and use place_on_breadboard (it plugs the parts into its holes by the strip rules and can draw the jumpers as wires); by hand, place parts so their pins sit in its holes and connect pins with breadboard wires; for a PCB add a board part (search "PCB") first and connect with traces (side bottom = copper0, top = copper1).
 For a perfboard (a board of holes on a 0.1 in grid): add_part with module_id 30.20PerfboardModuleID and properties {"size": "12.8"} (12 columns by 8 rows; set_property size changes it later). Agents are poor at placing parts by hand, so use place_on_perfboard: it searches for holes for every part (turns included), plugs their pins in and keeps wire length, crossings and size low. Dry run first, then save; connect the pins that need wires, then tidy_view and check_layout.
-For a case around the circuit: get_enclosure gives its physical objects with sizes, openings, headers and needs, the parts left out, and the open questions (each with the typical value used until it is measured). Ask the person the questions and record the answers with set_enclosure: a measured size as source "measured", outside for a part that hangs outside the case, as for a different catalogue part than the one matched, wiring dupont or soldered. Sizes never come from the breadboard picture for height.
+For a case around the circuit: get_enclosure gives its physical objects with sizes, openings, headers and needs, the parts left out, and the open questions (each with the typical value used until it is measured). Ask the person the questions and record the answers with set_enclosure: a measured size as source "measured", outside for a part that hangs outside the case, as for a different catalogue part than the one matched, wiring dupont or soldered. An opening's protrudes_mm says how far its shell sticks out past the face (0 when flush), and an opening you set must include it. Sizes never come from the breadboard picture for height. rename_part moves a part's case decisions to its new title; get_project says enclosure_stale when the sketch has changed since the decisions were written.
 Every save is a version: list_versions / restore_version undo mistakes. Pass by (your name) on writes so the history shows who changed what. For anything the tools cannot do, read_file / edit_file / write_file work on the raw XML (it is validated before it is saved); custom parts are .fzp and .svg files in the project.`
 
 type rpcReq struct {
@@ -200,7 +200,7 @@ func mcpTools() []map[string]any {
 		tool("list_projects", "All projects (newest change first) with description and files.", obj(map[string]any{}), true, false),
 		tool("create_project", "Create a project with an empty sketch (or the given sketch.fz XML) and render it. The web UI switches to it.",
 			obj(map[string]any{"name": proj, "description": str("What the circuit is for"), "source": str("Initial sketch.fz XML, default empty"), "by": by}, "name"), false, false),
-		tool("get_project", "A project's description, files, last render result and what is in the sketch (parts, wires, nets).",
+		tool("get_project", "A project's description, files, last render result and what is in the sketch (parts, wires, nets). notes_stale and enclosure_stale say the notes or the case decisions were written against an older sketch.",
 			obj(map[string]any{"project": proj}, "project"), true, false),
 		tool("describe_sketch", "What is in the sketch: every part with module_id, properties and position per view, every wire with its two ends, and the nets (groups of pins that are connected) per view. Use it to check the circuit.",
 			obj(map[string]any{"project": proj}, "project"), true, false),
@@ -238,7 +238,7 @@ func mcpTools() []map[string]any {
 				"dry_run": map[string]any{"type": "boolean", "description": "Default true: report only, do not save"}, "render": doRender, "by": by}, "project"), false, false),
 		tool("set_property", "Set a property of a part (resistance, color, pins, ...); value \"\" removes it. Fritzing regenerates the artwork of parts that depend on it. On a perfboard, size (\"12.8\") changes its holes: refused when a part or wire is plugged into a hole the new size would drop.",
 			obj(map[string]any{"project": proj, "part": ref, "name": str("Property name"), "value": str("New value"), "render": doRender, "by": by}, "project", "part", "name", "value"), false, false),
-		tool("rename_part", "Change a part's title.",
+		tool("rename_part", "Change a part's title. Its decisions in enclosure.json (the case) move to the new title in the same operation; the new title must not already have decisions there.",
 			obj(map[string]any{"project": proj, "part": ref, "title": str("New title"), "render": doRender, "by": by}, "project", "part", "title"), false, false),
 		tool("remove", "Delete a part (with every wire attached to it) or a wire. A wire with bends is a chain of wires: the whole chain goes unless only_segment is set.",
 			obj(map[string]any{"project": proj, "part": ref, "only_segment": map[string]any{"type": "boolean", "description": "Wire chains: remove just this straight wire"}, "render": doRender, "by": by}, "project", "part"), false, true),
@@ -293,9 +293,9 @@ func mcpTools() []map[string]any {
 			obj(map[string]any{"project": proj, "view": view}, "project"), true, false),
 		tool("set_notes", "Save the written notes of the wiring description (notes.md). They are shown above the generated tables in get_wiring and on the wiring tab, stamped with the current sketch version so they show as out of date after later edits. Replaces the previous notes; empty text removes them. Does not render. Suggested headings: Purpose, Power, Build steps, Check before powering up (pinouts that differ from the real part, boot pins, voltage levels), Firmware (pin used, level for on/off), Not done / open questions.",
 			obj(map[string]any{"project": proj, "notes": str("Markdown"), "by": by}, "project", "notes"), false, false),
-		tool("get_enclosure", "The hand-off for designing a case around the circuit (the OpenSCAD workbench reads it): the physical objects (modules, sensors, switches, power, parts) with size_mm (X along the longer side, Y across, Z up from the underside; null = not known yet), pcb_thickness_mm, openings (face, at_mm = centre of the hole on the face, hole_mm = the hole to cut), headers and needs (airflow, away from heat, antenna keepout); source tells where each size came from (catalogue, artwork, measured, decided, unknown) and source.match the catalogue entry used; excluded lists the parts left out and why (breadboards, schematic symbols, small inline parts); unknowns are the open questions, each with a typical value circuit.scad uses until it is measured. Read-only: record answers with set_enclosure.",
+		tool("get_enclosure", "The hand-off for designing a case around the circuit (the OpenSCAD workbench reads it): the physical objects (modules, sensors, switches, power, parts) with size_mm (X along the longer side, Y across, Z up from the underside; null = not known yet), pcb_thickness_mm, openings (face, at_mm = centre of the hole on the face, hole_mm = the hole to cut, protrudes_mm = how far the port's shell sticks out past the face, 0 when flush), headers and needs (airflow, away from heat, antenna keepout); source tells where each size came from (catalogue, artwork, measured, decided, unknown) and source.match the catalogue entry used; excluded lists the parts left out and why (breadboards, schematic symbols, small inline parts); unknowns are the open questions, each with a typical value circuit.scad uses until it is measured. Read-only: record answers with set_enclosure.",
 			obj(map[string]any{"project": proj}, "project"), true, false),
-		tool("set_enclosure", "Record decisions about the circuit's parts for the case in enclosure.json (a versioned project file, not rendered, not sent to Fritzing). objects maps a part's title to the fields to set: name, kind, size_mm {x, y, z} (source \"measured\" when measured), pcb_thickness_mm, openings, headers, needs, outside (true: the part hangs outside the case, so the case needs a cable exit), include (true keeps a small inline part such as a resistor, false leaves a part out), as (a catalogue id to use instead of the matched one). A null field removes that field; a null object removes the part's decisions. wiring is dupont or soldered (null removes it). The change is merged and the new hand-off is returned.",
+		tool("set_enclosure", "Record decisions about the circuit's parts for the case in enclosure.json (a versioned project file, not rendered, not sent to Fritzing). objects maps a part's title to the fields to set: name, kind, size_mm {x, y, z} (source \"measured\" when measured), pcb_thickness_mm, openings (each one needs protrudes_mm: how far the shell sticks out past the face, 0 when flush), headers, needs, outside (true: the part hangs outside the case, so the case needs a cable exit), include (true keeps a small inline part such as a resistor, false leaves a part out), as (a catalogue id to use instead of the matched one). A null field removes that field; a null object removes the part's decisions. wiring is dupont or soldered (null removes it). The change is merged and the new hand-off is returned.",
 			obj(map[string]any{"project": proj,
 				"objects": map[string]any{"type": "object", "description": "Part title (U1) to its fields, or null to remove the part's decisions",
 					"additionalProperties": map[string]any{"type": []string{"object", "null"}}},
@@ -502,10 +502,8 @@ func (m *Server) call(ctx context.Context, name string, raw map[string]any) ([]a
 			return nil, s.SetProperty(ref, n, a.str("value"))
 		})
 	case "rename_part":
-		ref := a.str("part")
-		return m.edit(ctx, p, a, "renamed "+ref, func(s *sketch.Sketch, r sketch.Resolver) (any, error) {
-			return nil, s.Rename(ref, a.str("title"))
-		})
+		res, err := m.app.RenamePart(ctx, p, a.str("part"), a.str("title"), a.by(), a.mode())
+		return saved(res, err)
 	case "remove":
 		ref := a.str("part")
 		return m.edit(ctx, p, a, "removed "+ref, func(s *sketch.Sketch, r sketch.Resolver) (any, error) {
@@ -776,7 +774,11 @@ func (m *Server) call(ctx context.Context, name string, raw map[string]any) ([]a
 		if err != nil {
 			return nil, err
 		}
-		return []any{text(h.Summary()), jsonText(h)}, nil
+		note := ""
+		if info, err := m.app.Store.Get(p); err == nil && info.EnclosureStale {
+			note = fmt.Sprintf("enclosure.json was written against an older sketch (the sketch is at v%d now): check the objects and questions below against the circuit, and record what changed with set_enclosure.\n", h.SketchVersion)
+		}
+		return []any{text(note + h.Summary()), jsonText(h)}, nil
 	case "set_enclosure":
 		change := map[string]any{}
 		if v, ok := a["objects"]; ok {

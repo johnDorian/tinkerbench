@@ -2,6 +2,7 @@ package mcp
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -69,5 +70,60 @@ func TestEnclosureTools(t *testing.T) {
 	}
 	if !strings.Contains(m.instructions, "set_enclosure") {
 		t.Error("instructions do not mention set_enclosure")
+	}
+}
+
+// get_enclosure says when the decisions were written against an older sketch, and rename_part
+// carries a part's decisions to its new title.
+func TestEnclosureStaleNoteAndRename(t *testing.T) {
+	st, err := project.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := &app.App{Store: st, Hub: events.NewHub()}
+	m := New(a, "http://localhost:8030", "test")
+	if _, err := a.Store.Create("case", "", "", "test"); err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	src, err := a.Store.ReadFile("case", project.MainFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	inst := `<instance moduleIdRef="ResistorModuleID" modelIndex="1" path=":/resources/parts/core/resistor.fzp">` +
+		`<title>R1</title><property name="resistance" value="10k"/></instance>`
+	if _, err := a.Store.WriteFile("case", project.MainFile, strings.Replace(src, "<instances>", "<instances>"+inst, 1), "test", "resistor"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.call(ctx, "set_enclosure", map[string]any{"project": "case", "objects": map[string]any{"R1": map[string]any{"include": true}}, "by": "test"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := allText(t, m, "get_enclosure", map[string]any{"project": "case"}); strings.Contains(got, "older sketch") {
+		t.Errorf("fresh decisions flagged as stale: %s", got)
+	}
+
+	// the sketch moves on: the answer says so
+	cur, err := a.Store.ReadFile("case", project.MainFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.Store.WriteFile("case", project.MainFile, cur+"\n", "test", "touch"); err != nil {
+		t.Fatal(err)
+	}
+	if got := allText(t, m, "get_enclosure", map[string]any{"project": "case"}); !strings.Contains(got, "older sketch") {
+		t.Errorf("stale decisions not mentioned: %s", got)
+	}
+
+	// rename_part moves the decisions with the part
+	out, err := m.call(ctx, "rename_part", map[string]any{"project": "case", "part": "R1", "title": "LED1", "by": "test", "render": false})
+	if err != nil {
+		t.Fatalf("rename_part: %v", err)
+	}
+	if text := fmt.Sprint(out); !strings.Contains(text, "enclosure_version") {
+		t.Errorf("rename_part does not report the enclosure version: %s", text)
+	}
+	enc, _ := a.Store.ReadFile("case", project.EnclosureFile)
+	if !strings.Contains(enc, `"LED1"`) || strings.Contains(enc, `"R1"`) {
+		t.Errorf("enclosure.json after rename = %s", enc)
 	}
 }

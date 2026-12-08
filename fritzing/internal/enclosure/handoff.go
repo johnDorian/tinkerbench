@@ -82,14 +82,16 @@ type Source struct {
 }
 
 // Opening is a hole the case needs on one face. At is the centre of the hole on that face, measured
-// from the face's lower-left corner as seen from outside; Hole is the hole to cut. A guessed opening
-// has no face yet (Face, AtMM and HoleMM are null).
+// from the face's lower-left corner as seen from outside; Hole is the hole to cut. Protrudes is how
+// far the port's shell sticks out past the face (0 when flush), so a case can set the board back
+// from its wall. A guessed opening has no face yet (Face, AtMM and HoleMM are null) and is flush.
 type Opening struct {
-	Kind   string    `json:"kind"`
-	Face   *string   `json:"face"`
-	AtMM   []float64 `json:"at_mm"`
-	HoleMM []float64 `json:"hole_mm"`
-	Source string    `json:"source"`
+	Kind        string    `json:"kind"`
+	Face        *string   `json:"face"`
+	AtMM        []float64 `json:"at_mm"`
+	HoleMM      []float64 `json:"hole_mm"`
+	ProtrudesMM *float64  `json:"protrudes_mm"`
+	Source      string    `json:"source"`
 }
 
 // Header is a row of pins that needs room on one side.

@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -148,4 +149,155 @@ func contains(list []string, s string) bool {
 		}
 	}
 	return false
+}
+
+// addResistor puts a resistor with the given title into a project's sketch: a versioned save of
+// sketch.fz, so the sketch moves on.
+func addResistor(t *testing.T, a *App, name, title string, index int) {
+	t.Helper()
+	src, err := a.Store.ReadFile(name, project.MainFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	inst := fmt.Sprintf(`<instance moduleIdRef="ResistorModuleID" modelIndex="%d" path=":/resources/parts/core/resistor.fzp">`+
+		`<title>%s</title><property name="resistance" value="10k"/></instance>`, index, title)
+	src = strings.Replace(src, "<instances>", "<instances>"+inst, 1)
+	if _, err := a.Store.WriteFile(name, project.MainFile, src, "test", "resistor"); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Info says whether enclosure.json exists and whether the sketch moved on since it was written.
+func TestEnclosureStaleness(t *testing.T) {
+	a := newApp(t)
+	if _, err := a.Store.Create("case", "", "", "test"); err != nil {
+		t.Fatal(err)
+	}
+	if info, _ := a.Store.Get("case"); info.HasEnclosure || info.EnclosureStale {
+		t.Fatalf("no decisions yet: %+v", info)
+	}
+	addResistor(t, a, "case", "R1", 1)
+	if _, err := a.SetEnclosure("case", []byte(`{"wiring":"soldered"}`), "test"); err != nil {
+		t.Fatal(err)
+	}
+	if info, _ := a.Store.Get("case"); !info.HasEnclosure || info.EnclosureStale {
+		t.Fatalf("written against the current sketch: %+v", info)
+	}
+	addResistor(t, a, "case", "R2", 2) // the sketch moves on
+	if info, _ := a.Store.Get("case"); !info.EnclosureStale {
+		t.Errorf("sketch changed after the decisions, not stale: %+v", info)
+	}
+	if _, err := a.SetEnclosure("case", []byte(`{"objects":{"R2":{"include":true}}}`), "test"); err != nil {
+		t.Fatal(err)
+	}
+	if info, _ := a.Store.Get("case"); info.EnclosureStale {
+		t.Errorf("decisions written again, still stale: %+v", info)
+	}
+	// a hand-written file without a stamp is out of date once the sketch has been saved
+	if _, err := a.WriteFile(context.Background(), "case", project.EnclosureFile, `{"wiring":"dupont"}`, "test", "", NoRender); err != nil {
+		t.Fatal(err)
+	}
+	if info, _ := a.Store.Get("case"); !info.EnclosureStale {
+		t.Errorf("unstamped decisions not stale: %+v", info)
+	}
+}
+
+// rename_part moves a part's decisions to the new title with the sketch save, keeps the stamp
+// when the decisions were up to date, leaves a stale file stale, and refuses a title that already
+// has decisions before saving anything.
+func TestRenamePartMovesDecisions(t *testing.T) {
+	a := newApp(t)
+	ctx := context.Background()
+	if _, err := a.Store.Create("case", "", "", "test"); err != nil {
+		t.Fatal(err)
+	}
+	addResistor(t, a, "case", "R1", 1)
+	addResistor(t, a, "case", "R2", 2)
+	if _, err := a.SetEnclosure("case", []byte(`{"objects":{"R1":{"include":true,"outside":true},"R2":{"include":true}}}`), "test"); err != nil {
+		t.Fatal(err)
+	}
+
+	// R2 already has decisions: refused, and the sketch keeps R1
+	before, _ := a.Store.ReadFile("case", project.MainFile)
+	if _, err := a.RenamePart(ctx, "case", "R1", "R2", "test", NoRender); err == nil || !strings.Contains(err.Error(), "already has decisions") {
+		t.Fatalf("rename onto decided title: err = %v", err)
+	}
+	if after, _ := a.Store.ReadFile("case", project.MainFile); after != before {
+		t.Error("refused rename changed the sketch")
+	}
+
+	// R1 moves to LED9: the sketch and the decisions both follow, in two versions
+	encBefore := enclosureVersions(t, a)
+	res, err := a.RenamePart(ctx, "case", "R1", "LED9", "test", NoRender)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Version.N != a.Store.SketchVersion("case") {
+		t.Errorf("sketch save is version %d, the sketch is at %d", res.Version.N, a.Store.SketchVersion("case"))
+	}
+	src, _ := a.Store.ReadFile("case", project.EnclosureFile)
+	d, err := enclosure.ParseDecisions([]byte(src))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, old := d.Objects["R1"]; old || d.Objects["LED9"].Outside == nil || !*d.Objects["LED9"].Outside {
+		t.Errorf("decisions after rename = %+v", d.Objects)
+	}
+	if d.SketchVersion != res.Version.N {
+		t.Errorf("stamp = %d, want the sketch's new version %d", d.SketchVersion, res.Version.N)
+	}
+	if n := enclosureVersions(t, a); n != encBefore+1 {
+		t.Errorf("enclosure versions %d -> %d, want one more", encBefore, n)
+	}
+	detail, _ := res.Detail.(map[string]any)
+	if detail == nil || detail["enclosure_version"] != lastEnclosure(t, a) {
+		t.Errorf("detail = %+v", res.Detail)
+	}
+	if info, _ := a.Store.Get("case"); info.EnclosureStale {
+		t.Errorf("a rename alone made the decisions stale: %+v", info)
+	}
+
+	// the sketch moves on without the decisions; then a rename keeps them stale
+	addResistor(t, a, "case", "R3", 3)
+	if _, err := a.RenamePart(ctx, "case", "R2", "R5", "test", NoRender); err != nil {
+		t.Fatal(err)
+	}
+	src, _ = a.Store.ReadFile("case", project.EnclosureFile)
+	d, _ = enclosure.ParseDecisions([]byte(src))
+	if _, ok := d.Objects["R5"]; !ok || d.SketchVersion == a.Store.SketchVersion("case") {
+		t.Errorf("stale decisions after a rename: stamp %d (sketch %d), objects %+v", d.SketchVersion, a.Store.SketchVersion("case"), d.Objects)
+	}
+	if info, _ := a.Store.Get("case"); !info.EnclosureStale {
+		t.Errorf("stale decisions reported fresh after a rename: %+v", info)
+	}
+
+	// a part without decisions: no enclosure version is written
+	encBefore = enclosureVersions(t, a)
+	res, err = a.RenamePart(ctx, "case", "R3", "R4", "test", NoRender)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Detail != nil || enclosureVersions(t, a) != encBefore {
+		t.Errorf("rename without decisions wrote enclosure.json: detail %+v", res.Detail)
+	}
+}
+
+// lastEnclosure is the number of the latest saved version of enclosure.json.
+func lastEnclosure(t *testing.T, a *App) int {
+	t.Helper()
+	vs, err := a.Store.History("case", project.EnclosureFile)
+	if err != nil || len(vs) == 0 {
+		t.Fatalf("no versions of enclosure.json: %v", err)
+	}
+	return vs[len(vs)-1].N
+}
+
+// enclosureVersions counts the saved versions of enclosure.json.
+func enclosureVersions(t *testing.T, a *App) int {
+	t.Helper()
+	vs, err := a.Store.History("case", project.EnclosureFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return len(vs)
 }

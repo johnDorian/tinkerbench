@@ -114,8 +114,12 @@ func TestArtworkSizeAndUnknownHeight(t *testing.T) {
 		t.Errorf("name/kind = %q/%q", o.Name, o.Kind)
 	}
 	u := unknownFor(h, "B1", "size_mm.z")
-	if u == nil || u.Typical != float64(unknownSizeMM) || u.Ask == "" {
+	if u == nil || u.Typical != float64(unknownSizeMM) {
 		t.Errorf("height question = %+v", u)
+	}
+	// without a catalogue question the text names the part and says what is asked
+	if u.Ask != "height of B1 (Mystery board) from its underside to its highest point" {
+		t.Errorf("height ask = %q", u.Ask)
 	}
 	if unknownFor(h, "B1", "size_mm.x") != nil || unknownFor(h, "B1", "size_mm.y") != nil {
 		t.Error("artwork sizes asked again")
@@ -241,9 +245,14 @@ func TestGuessedOpeningNeedsItsFace(t *testing.T) {
 	if len(o.Openings) != 1 || o.Openings[0].Face != nil || o.Openings[0].Source != "guess" || o.Openings[0].AtMM != nil {
 		t.Fatalf("openings = %+v", o.Openings)
 	}
+	if p := o.Openings[0].ProtrudesMM; p == nil || *p != 0 {
+		t.Errorf("guessed opening protrudes = %v, want 0", p)
+	}
 	u := unknownFor(h, "SW2", "openings[0]")
 	if u == nil || u.Typical != "+z" {
 		t.Errorf("face question = %+v", u)
+	} else if want := "which face of SW2 (Tactile switch) has its control opening, and where is the hole on it (at_mm, hole_mm)?"; u.Ask != want {
+		t.Errorf("face ask = %q", u.Ask)
 	}
 	if o.Source.Match != nil {
 		t.Errorf("unmatched part has a match: %v", *o.Source.Match)
@@ -483,5 +492,43 @@ func TestExampleMatchesFixtureWithoutLibrary(t *testing.T) {
 	checkAgainstFixture(t, h)
 	if !strings.Contains(h.Summary(), "open questions") || !strings.Contains(h.Summary(), "U1 size_mm.z") {
 		t.Errorf("summary = %q", h.Summary())
+	}
+}
+
+// protrudes_mm comes from the catalogue, or from the person's openings in enclosure.json, which
+// must say it (the openings list replaces the catalogue's whole list).
+func TestOpeningProtrusionDecisions(t *testing.T) {
+	cat, err := Builtin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	res := fakeRes{fzp: map[string]*parts.FZP{
+		"ModuleX": mustFZP(t, def("ModuleX", "Esp32-c3 super mini", "module")),
+	}}
+	chk := Check{Catalogue: cat, Known: func(title string) bool { return title == "U1" }}
+	sum := sketch.Summary{Parts: []sketch.PartInfo{part("U1", "ModuleX", nil)}}
+
+	// the catalogue's shell: the SuperMini's USB-C sticks out 0.8 mm
+	h := Build(Input{Sketch: "s", Res: res, Catalogue: cat, Summary: sum})
+	if o := findObject(t, h, "U1"); len(o.Openings) != 1 || *o.Openings[0].ProtrudesMM != 0.8 || o.Openings[0].Source != srcCatalogue {
+		t.Fatalf("catalogue opening = %+v", o.Openings)
+	}
+
+	// the person's value replaces it
+	d, err := Merge(Decisions{}, []byte(`{"objects":{"U1":{"openings":[{"kind":"usb-c","face":"-x","at_mm":[9,2.6],"hole_mm":[12.5,7],"protrudes_mm":1.5}]}}}`), chk)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h = Build(Input{Sketch: "s", Res: res, Catalogue: cat, Decisions: d, Summary: sum})
+	if o := findObject(t, h, "U1"); len(o.Openings) != 1 || *o.Openings[0].ProtrudesMM != 1.5 || o.Openings[0].Source != SourceDecided {
+		t.Errorf("decided opening = %+v", o.Openings)
+	}
+
+	// an opening written without it is refused, not taken as flush
+	if _, err := Merge(Decisions{}, []byte(`{"objects":{"U1":{"openings":[{"kind":"usb-c","face":"-x","at_mm":[9,2.6],"hole_mm":[12.5,7]}]}}}`), chk); err == nil || !strings.Contains(err.Error(), "protrudes_mm") {
+		t.Errorf("opening without protrudes_mm: err = %v", err)
+	}
+	if _, err := Merge(Decisions{}, []byte(`{"objects":{"U1":{"openings":[{"kind":"usb-c","face":"-x","at_mm":[9,2.6],"hole_mm":[12.5,7],"protrudes_mm":-0.5}]}}}`), chk); err == nil {
+		t.Error("negative protrudes_mm accepted")
 	}
 }

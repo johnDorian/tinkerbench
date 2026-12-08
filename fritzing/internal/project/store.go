@@ -68,6 +68,10 @@ type Info struct {
 	// HasNotes is true when notes.md exists; NotesStale when the sketch changed after they were written.
 	HasNotes   bool `json:"has_notes"`
 	NotesStale bool `json:"notes_stale"`
+	// HasEnclosure is true when enclosure.json exists; EnclosureStale when the sketch changed after
+	// its decisions were written (its sketch_version is not the sketch's current version).
+	HasEnclosure   bool `json:"has_enclosure"`
+	EnclosureStale bool `json:"enclosure_stale"`
 }
 
 // File is one project file with its content.
@@ -190,11 +194,19 @@ func (s *Store) Get(name string) (Info, error) {
 		if f == NotesFile {
 			info.HasNotes = true
 		}
+		if f == EnclosureFile {
+			info.HasEnclosure = true
+		}
 	}
 	if info.HasNotes {
 		if b, err := os.ReadFile(filepath.Join(d, NotesFile)); err == nil {
 			body, at := ParseNotes(string(b))
 			info.NotesStale = body != "" && at != s.SketchVersion(name)
+		}
+	}
+	if info.HasEnclosure {
+		if b, err := os.ReadFile(filepath.Join(d, EnclosureFile)); err == nil {
+			info.EnclosureStale = EnclosureVersion(b) != s.SketchVersion(name)
 		}
 	}
 	return info, nil

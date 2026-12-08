@@ -37,7 +37,7 @@
       "pcb_thickness_mm": null,
       "source": { "size": "catalogue", "z": "catalogue", "match": "catalogue:slide-switch-ss12d00" },
       "openings": [
-        { "kind": "lever", "face": "+z", "at_mm": [4.3, 2.2], "hole_mm": [7, 3], "source": "catalogue" }
+        { "kind": "lever", "face": "+z", "at_mm": [4.3, 2.2], "hole_mm": [7, 3], "protrudes_mm": 0, "source": "catalogue" }
       ],
       "headers": [],
       "needs": [],
@@ -51,7 +51,7 @@
       "pcb_thickness_mm": 1.0,
       "source": { "size": "catalogue", "z": "unknown", "match": "catalogue:esp32-c3-supermini" },
       "openings": [
-        { "kind": "usb-c", "face": "-x", "at_mm": [9, 2.6], "hole_mm": [12.5, 7], "source": "catalogue" }
+        { "kind": "usb-c", "face": "-x", "at_mm": [9, 2.6], "hole_mm": [12.5, 7], "protrudes_mm": 0.8, "source": "catalogue" }
       ],
       "headers": [
         { "pins": 8, "side": "+y", "pitch_mm": 2.54 },

@@ -11,7 +11,7 @@
       "ask": { "size_mm.z": "height of the ESP32-C3 SuperMini from the underside of the board to the top of the USB-C shell" },
       "pcb_thickness_mm": 1.0,
       "openings": [
-        { "kind": "usb-c", "face": "-x", "at_mm": [9, 2.6], "hole_mm": [12.5, 7] }
+        { "kind": "usb-c", "face": "-x", "at_mm": [9, 2.6], "hole_mm": [12.5, 7], "protrudes_mm": 0.8 }
       ],
       "headers": [
         { "pins": 8, "side": "+y", "pitch_mm": 2.54 },
@@ -55,7 +55,465 @@
       "size_mm": { "x": 8.6, "y": 4.4, "z": 4.5 },
       "pcb_thickness_mm": null,
       "openings": [
-        { "kind": "lever", "face": "+z", "at_mm": [4.3, 2.2], "hole_mm": [7, 3] }
+        { "kind": "lever", "face": "+z", "at_mm": [4.3, 2.2], "hole_mm": [7, 3], "protrudes_mm": 0 }
+      ],
+      "headers": [],
+      "needs": []
+    },
+
+    {
+      "id": "esp32-devkit-30",
+      "name": "ESP32 DevKit (30 pin)",
+      "kind": "module",
+      "match": { "name_regexp": "(?i)^esp[ -]?32[ -]?(?:devkit|dev ?kit|dev ?board|devboard)(?:[ -]?v[0-9.]+)?(?:[ -]?\\(?30[ -]?(?:pin)?\\)?)?$" },
+      "size_mm": { "x": 55, "y": 28, "z": null },
+      "typical": { "z": 12 },
+      "ask": { "size_mm.z": "height of the ESP32 DevKit (30 pin) from the underside of the board to the top of its highest part (module or USB connector)" },
+      "pcb_thickness_mm": 1.6,
+      "openings": [
+        { "kind": "micro-usb", "face": "-x", "at_mm": [14, 3], "hole_mm": [12, 6], "protrudes_mm": 0 }
+      ],
+      "headers": [
+        { "pins": 15, "side": "+y", "pitch_mm": 2.54 },
+        { "pins": 15, "side": "-y", "pitch_mm": 2.54 }
+      ],
+      "needs": [
+        { "kind": "antenna-keepout", "face": "+x", "depth_mm": 6 }
+      ]
+    },
+    {
+      "id": "esp32-devkit-38",
+      "name": "ESP32 DevKit (38 pin)",
+      "kind": "module",
+      "match": { "name_regexp": "(?i)^esp[ -]?32[ -]?(?:devkit|dev ?kit|dev ?board|devboard)(?:[ -]?v[0-9.]+)?[ -]?\\(?38[ -]?(?:pin)?\\)?$" },
+      "size_mm": { "x": null, "y": null, "z": null },
+      "typical": { "x": 54, "y": 28, "z": 12 },
+      "ask": {
+        "size_mm.x": "length of the ESP32 DevKit (38 pin) along its longer side",
+        "size_mm.y": "width of the ESP32 DevKit (38 pin) across its shorter side",
+        "size_mm.z": "height of the ESP32 DevKit (38 pin) from the underside of the board to the top of its highest part (module or USB connector)"
+      },
+      "pcb_thickness_mm": 1.6,
+      "openings": [
+        { "kind": "micro-usb", "face": "-x", "at_mm": [14, 3], "hole_mm": [12, 6], "protrudes_mm": 0 }
+      ],
+      "headers": [
+        { "pins": 19, "side": "+y", "pitch_mm": 2.54 },
+        { "pins": 19, "side": "-y", "pitch_mm": 2.54 }
+      ],
+      "needs": [
+        { "kind": "antenna-keepout", "face": "+x", "depth_mm": 6 }
+      ]
+    },
+    {
+      "id": "wemos-d1-mini",
+      "name": "Wemos D1 mini",
+      "kind": "module",
+      "match": {
+        "modules": ["WeMos_D1_mini_fixed", "WeMos_D1_mini_male_headers_above_fix"],
+        "name_regexp": "(?i)^(?:wemos )?d1 mini$"
+      },
+      "size_mm": { "x": 34.2, "y": 25.6, "z": null },
+      "typical": { "z": 6 },
+      "ask": { "size_mm.z": "height of the Wemos D1 mini from the underside of the board to the top of its highest part (module or USB connector)" },
+      "pcb_thickness_mm": 1.6,
+      "openings": [
+        { "kind": "micro-usb", "face": "-x", "at_mm": [12.8, 3], "hole_mm": [12, 6], "protrudes_mm": 0 }
+      ],
+      "headers": [
+        { "pins": 8, "side": "+y", "pitch_mm": 2.54 },
+        { "pins": 8, "side": "-y", "pitch_mm": 2.54 }
+      ],
+      "needs": [
+        { "kind": "antenna-keepout", "face": "+x", "depth_mm": 6 }
+      ]
+    },
+    {
+      "id": "arduino-nano",
+      "name": "Arduino Nano",
+      "kind": "module",
+      "match": {
+        "modules": ["Arduino Nano3(fix)", "Arduino Nano3(icsp)"],
+        "name_regexp": "(?i)^arduino nano(?: ?v?3(?:\\.0)?| \\(rev ?3(?:\\.0)?\\))?(?: \\(icsp\\))?$"
+      },
+      "size_mm": { "x": 45, "y": 18, "z": null },
+      "typical": { "z": 8 },
+      "ask": { "size_mm.z": "height of the Arduino Nano from the underside of the board to the top of its highest part (USB connector or chip)" },
+      "pcb_thickness_mm": 1.6,
+      "openings": [
+        { "kind": "mini-usb", "face": "-x", "at_mm": [9, 3], "hole_mm": [11, 6], "protrudes_mm": 0 }
+      ],
+      "headers": [
+        { "pins": 15, "side": "+y", "pitch_mm": 2.54 },
+        { "pins": 15, "side": "-y", "pitch_mm": 2.54 }
+      ],
+      "needs": []
+    },
+    {
+      "id": "arduino-pro-mini",
+      "name": "Arduino Pro Mini",
+      "kind": "module",
+      "match": {
+        "modules": ["Arduino-Pro-Mini3.3V", "Arduino-Pro-Mini.5v", "Arduino-Pro-Mini-v13-a4+5"],
+        "name_regexp": "(?i)^arduino pro mini(?: \\((?:3\\.3|5) ?v\\)| ?v1[34])?$"
+      },
+      "size_mm": { "x": 33, "y": 18, "z": null },
+      "typical": { "z": 6 },
+      "ask": { "size_mm.z": "height of the Arduino Pro Mini from the underside of the board to the top of its highest part" },
+      "pcb_thickness_mm": 1.6,
+      "openings": [],
+      "headers": [
+        { "pins": 12, "side": "+y", "pitch_mm": 2.54 },
+        { "pins": 12, "side": "-y", "pitch_mm": 2.54 }
+      ],
+      "needs": []
+    },
+    {
+      "id": "raspberry-pi-pico",
+      "name": "Raspberry Pi Pico",
+      "kind": "module",
+      "match": { "name_regexp": "(?i)^(?:raspberry pi )?pico(?: ?w| ?h)?$" },
+      "size_mm": { "x": 51, "y": 21, "z": null },
+      "typical": { "z": 5 },
+      "ask": { "size_mm.z": "height of the Raspberry Pi Pico from the underside of the board to the top of its highest part (USB connector or chip)" },
+      "pcb_thickness_mm": 1.0,
+      "openings": [
+        { "kind": "micro-usb", "face": "-x", "at_mm": [10.5, 2.5], "hole_mm": [12, 6], "protrudes_mm": 0 }
+      ],
+      "headers": [
+        { "pins": 20, "side": "+y", "pitch_mm": 2.54 },
+        { "pins": 20, "side": "-y", "pitch_mm": 2.54 }
+      ],
+      "needs": []
+    },
+
+    {
+      "id": "dht22",
+      "name": "DHT22 (AM2302)",
+      "kind": "sensor",
+      "match": { "name_regexp": "(?i)\\bdht ?-?22\\b|\\bam ?2302\\b" },
+      "size_mm": { "x": 25, "y": 15.1, "z": 7.7 },
+      "pcb_thickness_mm": null,
+      "openings": [],
+      "headers": [],
+      "needs": [
+        { "kind": "airflow" },
+        { "kind": "away-from-heat" }
+      ]
+    },
+    {
+      "id": "bme280-bmp280-breakout",
+      "name": "BME280 / BMP280 breakout",
+      "kind": "sensor",
+      "match": {
+        "modules": ["SparkFun_BME280_Breakout"],
+        "name_regexp": "(?i)\\bbm[ep] ?280\\b"
+      },
+      "size_mm": { "x": null, "y": null, "z": null },
+      "typical": { "x": 18, "y": 13, "z": 3 },
+      "ask": {
+        "size_mm.x": "length of the BME280 / BMP280 breakout board along its longer side",
+        "size_mm.y": "width of the BME280 / BMP280 breakout board across its shorter side",
+        "size_mm.z": "height of the BME280 / BMP280 breakout from its underside to the top of its highest part (pins excluded)"
+      },
+      "pcb_thickness_mm": 1.6,
+      "openings": [],
+      "headers": [],
+      "needs": [
+        { "kind": "airflow" },
+        { "kind": "away-from-heat" }
+      ]
+    },
+    {
+      "id": "ds18b20-to92",
+      "name": "DS18B20 temperature sensor (TO-92)",
+      "kind": "sensor",
+      "match": {
+        "modules": ["DS18B20_fixed"],
+        "name_regexp": "(?i)^ds18b20(?: 1-wire temperature sensor| \\(?to-?92\\)?)?$"
+      },
+      "size_mm": { "x": 4.8, "y": 3.8, "z": null },
+      "typical": { "z": 4.5 },
+      "ask": { "size_mm.z": "height of the DS18B20 (TO-92 package) from the underside of its legs to the top of its body" },
+      "pcb_thickness_mm": null,
+      "openings": [],
+      "headers": [],
+      "needs": [
+        { "kind": "away-from-heat" }
+      ]
+    },
+    {
+      "id": "ds18b20-probe",
+      "name": "DS18B20 waterproof probe",
+      "kind": "sensor",
+      "match": { "name_regexp": "(?i)\\bds18b20\\b.*\\b(?:probe|waterproof|stainless)\\b|\\b(?:probe|waterproof|stainless)\\b.*\\bds18b20\\b" },
+      "size_mm": { "x": 50, "y": 6, "z": 6 },
+      "pcb_thickness_mm": null,
+      "openings": [],
+      "headers": [],
+      "needs": []
+    },
+    {
+      "id": "pir-hc-sr501",
+      "name": "PIR motion sensor (HC-SR501)",
+      "kind": "sensor",
+      "match": { "name_regexp": "(?i)\\bhc-?sr501\\b|\\bsr501\\b" },
+      "size_mm": { "x": 32, "y": 24, "z": null },
+      "typical": { "z": 22 },
+      "ask": { "size_mm.z": "height of the HC-SR501 from its underside to the top of its lens dome" },
+      "pcb_thickness_mm": 1.6,
+      "openings": [
+        { "kind": "lens-dome", "face": "+z", "at_mm": [16, 12], "hole_mm": [23, 23], "protrudes_mm": 0 }
+      ],
+      "headers": [],
+      "needs": [
+        { "kind": "clear-view", "face": "+z" },
+        { "kind": "away-from-heat" }
+      ]
+    },
+    {
+      "id": "hc-sr04",
+      "name": "Ultrasonic distance sensor (HC-SR04)",
+      "kind": "sensor",
+      "match": {
+        "modules": ["hc-sr0489a24442a28f4051a3a8757dd4825d87"],
+        "name_regexp": "(?i)\\bhc-?sr04\\b"
+      },
+      "size_mm": { "x": 45, "y": 20, "z": 15 },
+      "pcb_thickness_mm": 1.6,
+      "openings": [
+        { "kind": "transducer", "face": "+z", "at_mm": [10, 10], "hole_mm": [16.5, 16.5], "protrudes_mm": 0 },
+        { "kind": "transducer", "face": "+z", "at_mm": [35, 10], "hole_mm": [16.5, 16.5], "protrudes_mm": 0 }
+      ],
+      "headers": [],
+      "needs": [
+        { "kind": "clear-view", "face": "+z" }
+      ]
+    },
+
+    {
+      "id": "holder-1xAA",
+      "name": "1 x AA battery holder",
+      "kind": "power",
+      "match": { "name_regexp": "(?i)\\b1 ?x ?AA\\b.*\\b(?:holder|mount|box|case)\\b|\\b(?:holder|mount|box|case)\\b.*\\b1 ?x ?AA\\b" },
+      "size_mm": { "x": 54, "y": 19, "z": 18 },
+      "pcb_thickness_mm": null,
+      "openings": [],
+      "headers": [],
+      "needs": []
+    },
+    {
+      "id": "holder-2xAA",
+      "name": "2 x AA battery holder",
+      "kind": "power",
+      "match": {
+        "modules": ["Electromechanical-BATTERY-2-AA", "1000AFDF10011leg"],
+        "name_regexp": "(?i)\\b(?:2 ?x ?AA|AA ?x ?2)\\b.*\\b(?:holder|mount|box|case|pack)\\b|\\b(?:holder|mount|box|case|pack)\\b.*\\b(?:2 ?x ?AA|AA ?x ?2)\\b"
+      },
+      "size_mm": { "x": 54, "y": 33.5, "z": 18 },
+      "pcb_thickness_mm": null,
+      "openings": [],
+      "headers": [],
+      "needs": []
+    },
+    {
+      "id": "holder-3xAA",
+      "name": "3 x AA battery holder",
+      "kind": "power",
+      "match": { "name_regexp": "(?i)\\b(?:3 ?x ?AA|AA ?x ?3)\\b.*\\b(?:holder|mount|box|case|pack)\\b|\\b(?:holder|mount|box|case|pack)\\b.*\\b(?:3 ?x ?AA|AA ?x ?3)\\b" },
+      "size_mm": { "x": 54, "y": 48, "z": 18 },
+      "pcb_thickness_mm": null,
+      "openings": [],
+      "headers": [],
+      "needs": []
+    },
+    {
+      "id": "holder-4xAA",
+      "name": "4 x AA battery holder",
+      "kind": "power",
+      "match": { "name_regexp": "(?i)\\b(?:4 ?x ?AA|AA ?x ?4)\\b.*\\b(?:holder|mount|box|case|pack)\\b|\\b(?:holder|mount|box|case|pack)\\b.*\\b(?:4 ?x ?AA|AA ?x ?4)\\b" },
+      "size_mm": { "x": 54, "y": 62.5, "z": 18 },
+      "pcb_thickness_mm": null,
+      "openings": [],
+      "headers": [],
+      "needs": []
+    },
+    {
+      "id": "holder-1xAAA",
+      "name": "1 x AAA battery holder",
+      "kind": "power",
+      "match": { "name_regexp": "(?i)\\b(?:1 ?x ?AAA|AAA ?x ?1)\\b.*\\b(?:holder|mount|box|case)\\b|\\b(?:holder|mount|box|case)\\b.*\\b(?:1 ?x ?AAA|AAA ?x ?1)\\b" },
+      "size_mm": { "x": 48, "y": 15, "z": 14 },
+      "pcb_thickness_mm": null,
+      "openings": [],
+      "headers": [],
+      "needs": []
+    },
+    {
+      "id": "holder-2xAAA",
+      "name": "2 x AAA battery holder",
+      "kind": "power",
+      "match": {
+        "modules": ["Electromechanical-BATTERY-2-AAA"],
+        "name_regexp": "(?i)\\b(?:2 ?x ?AAA|AAA ?x ?2)\\b.*\\b(?:holder|mount|box|case|pack)\\b|\\b(?:holder|mount|box|case|pack)\\b.*\\b(?:2 ?x ?AAA|AAA ?x ?2)\\b"
+      },
+      "size_mm": { "x": 48, "y": 25.5, "z": 14 },
+      "pcb_thickness_mm": null,
+      "openings": [],
+      "headers": [],
+      "needs": []
+    },
+    {
+      "id": "holder-4xAAA",
+      "name": "4 x AAA battery holder",
+      "kind": "power",
+      "match": {
+        "modules": ["c7c8e292b3beec531de0c51f2576d329"],
+        "name_regexp": "(?i)\\b(?:4 ?x ?AAA|AAA ?x ?4)\\b.*\\b(?:holder|mount|box|case|pack)\\b|\\b(?:holder|mount|box|case|pack)\\b.*\\b(?:4 ?x ?AAA|AAA ?x ?4)\\b"
+      },
+      "size_mm": { "x": 48, "y": 46.5, "z": 14 },
+      "pcb_thickness_mm": null,
+      "openings": [],
+      "headers": [],
+      "needs": []
+    },
+    {
+      "id": "holder-18650",
+      "name": "18650 cell holder",
+      "kind": "power",
+      "match": { "name_regexp": "(?i)^(?:1 ?x ?)?18650 (?:battery )?(?:holder|mount|box|case|clip)$" },
+      "size_mm": { "x": 68.5, "y": null, "z": null },
+      "typical": { "y": 21, "z": 21 },
+      "ask": {
+        "size_mm.y": "width of the 18650 holder across its shorter side (the cell is 18 mm across)",
+        "size_mm.z": "height of the 18650 holder from its underside to the top of its highest part (the cell is 18 mm across)"
+      },
+      "pcb_thickness_mm": null,
+      "openings": [],
+      "headers": [],
+      "needs": [
+        { "kind": "airflow" }
+      ]
+    },
+    {
+      "id": "tp4056",
+      "name": "TP4056 Li-ion charger (micro USB)",
+      "kind": "power",
+      "match": { "name_regexp": "(?i)\\btp ?4056\\b" },
+      "size_mm": { "x": 26.5, "y": 17.5, "z": null },
+      "typical": { "z": 4 },
+      "ask": { "size_mm.z": "height of the TP4056 charger board from its underside to the top of its highest part (USB connector or chip)" },
+      "pcb_thickness_mm": 1.6,
+      "openings": [
+        { "kind": "micro-usb", "face": "-x", "at_mm": [8.75, 3], "hole_mm": [12, 6], "protrudes_mm": 0 }
+      ],
+      "headers": [],
+      "needs": [
+        { "kind": "airflow" }
+      ]
+    },
+    {
+      "id": "lipo-pouch",
+      "name": "LiPo pouch cell",
+      "kind": "power",
+      "match": {
+        "modules": [
+          "SparkFun-Electromechanical-LIPO-OUTLINE-100",
+          "SparkFun-Electromechanical-LIPO-OUTLINE-1100",
+          "SparkFun-Electromechanical-LIPO-OUTLINE-2000"
+        ],
+        "name_regexp": "(?i)^lipo[- ]?\\d+ ?mah$"
+      },
+      "size_mm": { "x": null, "y": null, "z": null },
+      "typical": { "x": 50, "y": 34, "z": 6 },
+      "ask": {
+        "size_mm.x": "length of the LiPo pouch cell along its longer side (it depends on the capacity; a 1000 mAh cell is about 50 mm)",
+        "size_mm.y": "width of the LiPo pouch cell across its shorter side (a 1000 mAh cell is about 34 mm)",
+        "size_mm.z": "thickness of the LiPo pouch cell (a 1000 mAh cell is about 6 mm)"
+      },
+      "pcb_thickness_mm": null,
+      "openings": [],
+      "headers": [],
+      "needs": []
+    },
+
+    {
+      "id": "tactile-button-6mm",
+      "name": "Tactile button 6 mm",
+      "kind": "switch",
+      "match": { "name_regexp": "(?i)\\b(?:tact|tactile|push ?button|button)\\b.*\\b6 ?mm\\b|\\b6 ?mm\\b.*\\b(?:tact|tactile|push ?button|button)\\b" },
+      "size_mm": { "x": 6, "y": 6, "z": null },
+      "typical": { "z": 7 },
+      "ask": { "size_mm.z": "height of the 6 mm tactile button from its underside to the top of its cap" },
+      "pcb_thickness_mm": null,
+      "openings": [
+        { "kind": "button-cap", "face": "+z", "at_mm": [3, 3], "hole_mm": [6.5, 6.5], "protrudes_mm": 0 }
+      ],
+      "headers": [],
+      "needs": []
+    },
+    {
+      "id": "tactile-button-12mm",
+      "name": "Tactile button 12 mm",
+      "kind": "switch",
+      "match": { "name_regexp": "(?i)\\b(?:tact|tactile|push ?button|button)\\b.*\\b12 ?mm\\b|\\b12 ?mm\\b.*\\b(?:tact|tactile|push ?button|button)\\b" },
+      "size_mm": { "x": 12, "y": 12, "z": null },
+      "typical": { "z": 10 },
+      "ask": { "size_mm.z": "height of the 12 mm tactile button from its underside to the top of its cap" },
+      "pcb_thickness_mm": null,
+      "openings": [
+        { "kind": "button-cap", "face": "+z", "at_mm": [6, 6], "hole_mm": [8, 8], "protrudes_mm": 0 }
+      ],
+      "headers": [],
+      "needs": []
+    },
+    {
+      "id": "led-3mm",
+      "name": "LED 3 mm",
+      "kind": "led",
+      "match": {
+        "modules": ["3mmColorLEDModuleID"],
+        "name_regexp": "(?i)\\b3 ?mm\\b.*\\bled\\b|\\bled\\b.*\\b3 ?mm\\b"
+      },
+      "size_mm": { "x": 3, "y": 3, "z": 5 },
+      "pcb_thickness_mm": null,
+      "openings": [
+        { "kind": "led", "face": "+z", "at_mm": [1.5, 1.5], "hole_mm": [3.2, 3.2], "protrudes_mm": 0 }
+      ],
+      "headers": [],
+      "needs": []
+    },
+    {
+      "id": "led-5mm",
+      "name": "LED 5 mm",
+      "kind": "led",
+      "match": {
+        "modules": ["5mmColorLEDModuleID"],
+        "name_regexp": "(?i)\\b5 ?mm\\b.*\\bled\\b|\\bled\\b.*\\b5 ?mm\\b"
+      },
+      "size_mm": { "x": 5, "y": 5, "z": 8.6 },
+      "pcb_thickness_mm": null,
+      "openings": [
+        { "kind": "led", "face": "+z", "at_mm": [2.5, 2.5], "hole_mm": [5.2, 5.2], "protrudes_mm": 0 }
+      ],
+      "headers": [],
+      "needs": []
+    },
+    {
+      "id": "oled-096-128x64",
+      "name": "OLED display 0.96 in (128 x 64)",
+      "kind": "module",
+      "match": { "name_regexp": "(?i)\\bssd1306\\b|\\b0[.,]96\\b.*\\b(?:oled|display)\\b|\\b(?:oled|display)\\b.*\\b0[.,]96\\b" },
+      "size_mm": { "x": null, "y": null, "z": null },
+      "typical": { "x": 27.5, "y": 27.5, "z": 4 },
+      "ask": {
+        "size_mm.x": "length of the 0.96 in OLED board along its longer side",
+        "size_mm.y": "width of the 0.96 in OLED board across its shorter side",
+        "size_mm.z": "height of the 0.96 in OLED board from its underside to the top of its highest part (pins excluded)"
+      },
+      "pcb_thickness_mm": 1.6,
+      "openings": [
+        { "kind": "display-window", "face": "+z", "at_mm": [13.75, 14], "hole_mm": [23, 13], "protrudes_mm": 0 }
       ],
       "headers": [],
       "needs": []

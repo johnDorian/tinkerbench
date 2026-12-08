@@ -57,6 +57,22 @@ type Check struct {
 	SketchVersion int
 }
 
+// Rename moves the decisions of one part to another title (rename_part keeps them this way). It
+// reports false when there were none for from. The caller refuses a to that already has decisions.
+func (d Decisions) Rename(from, to string) (Decisions, bool) {
+	dec, ok := d.Objects[from]
+	if !ok {
+		return d, false
+	}
+	out := d.clone()
+	delete(out.Objects, from)
+	if out.Objects == nil {
+		out.Objects = map[string]Decision{}
+	}
+	out.Objects[to] = dec
+	return out, true
+}
+
 // ParseDecisions reads enclosure.json strictly: unknown fields and invalid values are errors.
 func ParseDecisions(data []byte) (Decisions, error) {
 	var d Decisions
@@ -291,6 +307,9 @@ func (o Decision) validate(cat *Catalogue) error {
 			}
 			if op.AtMM[0] < 0 || op.AtMM[1] < 0 || op.HoleMM[0] <= 0 || op.HoleMM[1] <= 0 {
 				return fmt.Errorf("openings[%d]: at_mm must not be negative, hole_mm must be positive", i)
+			}
+			if op.ProtrudesMM == nil || *op.ProtrudesMM < 0 {
+				return fmt.Errorf("openings[%d]: protrudes_mm is needed (0 when the shell is flush with the face)", i)
 			}
 		}
 	}

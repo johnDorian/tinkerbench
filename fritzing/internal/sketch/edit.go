@@ -365,6 +365,15 @@ func (s *Sketch) SetProperty(ref, name, value string) error {
 	return nil
 }
 
+// TitleOf is the title of the part or wire that ref names (a title or a number).
+func (s *Sketch) TitleOf(ref string) (string, error) {
+	i, err := s.find(ref)
+	if err != nil {
+		return "", err
+	}
+	return i.title, nil
+}
+
 // Rename gives a part another title.
 func (s *Sketch) Rename(ref, title string) error {
 	i, err := s.find(ref)

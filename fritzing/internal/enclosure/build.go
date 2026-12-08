@@ -157,7 +157,8 @@ func (b *builder) object(p sketch.PartInfo, f *parts.FZP) (Object, []Unknown) {
 		name, kind = e.Name, e.Kind
 		headers, needs = e.Headers, e.Needs
 		for _, o := range e.Openings {
-			ops = append(ops, Opening{Kind: o.Kind, Face: o.Face, AtMM: o.AtMM, HoleMM: o.HoleMM, Source: srcCatalogue})
+			ops = append(ops, Opening{Kind: o.Kind, Face: o.Face, AtMM: o.AtMM, HoleMM: o.HoleMM,
+				ProtrudesMM: copyF(o.ProtrudesMM), Source: srcCatalogue})
 		}
 	}
 	if d.Name != nil {
@@ -173,13 +174,15 @@ func (b *builder) object(p sketch.PartInfo, f *parts.FZP) (Object, []Unknown) {
 		ops = nil
 		src := decidedSource(d)
 		for _, o := range *d.Openings {
-			ops = append(ops, Opening{Kind: o.Kind, Face: o.Face, AtMM: o.AtMM, HoleMM: o.HoleMM, Source: src})
+			ops = append(ops, Opening{Kind: o.Kind, Face: o.Face, AtMM: o.AtMM, HoleMM: o.HoleMM,
+				ProtrudesMM: copyF(o.ProtrudesMM), Source: src})
 		}
 	} else if e == nil {
 		for _, g := range guessOpenings(p, f) {
 			ops = append(ops, g)
 			unk = append(unk, Unknown{Title: p.Title, Field: fmt.Sprintf("openings[%d]", len(ops)-1),
-				Ask:     fmt.Sprintf("which face of the %s has its %s, and where is the hole on it (at_mm, hole_mm)?", name, g.Kind),
+				Ask: fmt.Sprintf("which face of %s (%s) has its %s opening, and where is the hole on it (at_mm, hole_mm)?",
+					p.Title, name, g.Kind),
 				Typical: "+z"})
 		}
 	}
@@ -219,21 +222,21 @@ func (b *builder) object(p sketch.PartInfo, f *parts.FZP) (Object, []Unknown) {
 	// every size still unknown is a question, with the value circuit.scad uses until it is measured
 	for _, ax := range []struct {
 		name string
-		word string
+		word string // a question with %s for the part's title and name
 		v    **float64
 		t    *float64
 	}{
-		{"x", "length (longer side)", &sz.X, typ.X},
-		{"y", "width", &sz.Y, typ.Y},
-		{"z", "height from the underside", &sz.Z, typ.Z},
+		{"x", "length of %s (%s) along its longer side", &sz.X, typ.X},
+		{"y", "width of %s (%s) across its shorter side", &sz.Y, typ.Y},
+		{"z", "height of %s (%s) from its underside to its highest point", &sz.Z, typ.Z},
 	} {
 		if *ax.v != nil {
 			continue
 		}
 		key := "size_mm." + ax.name
 		text := ask[key]
-		if text == "" {
-			text = fmt.Sprintf("%s of the %s, measured", ax.word, name)
+		if text == "" { // no catalogue question: name the part, as the summary and the UI show it
+			text = fmt.Sprintf(ax.word, p.Title, name)
 		}
 		var typical float64 = unknownSizeMM
 		if ax.t != nil {
@@ -324,7 +327,7 @@ func guessOpenings(p sketch.PartInfo, f *parts.FZP) []Opening {
 	default:
 		return nil
 	}
-	return []Opening{{Kind: kind, Source: srcGuess}}
+	return []Opening{{Kind: kind, Source: srcGuess, ProtrudesMM: floatPtr(0)}}
 }
 
 // kindOf classifies a part without a catalogue entry by its family and title.

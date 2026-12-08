@@ -1,6 +1,7 @@
 package project
 
 import (
+	"encoding/json"
 	"fmt"
 	"regexp"
 	"strconv"
@@ -14,6 +15,18 @@ const NotesFile = "notes.md"
 // EnclosureFile holds the decisions about the circuit's parts for the case (enclosure package): an
 // ordinary versioned project file that is left out of the .fzz bundle, as notes.md is.
 const EnclosureFile = "enclosure.json"
+
+// EnclosureVersion is the sketch version enclosure.json was written against (its sketch_version):
+// 0 when it has none or is not JSON, which reads as out of date once the sketch has been saved.
+func EnclosureVersion(content []byte) int {
+	var stamp struct {
+		SketchVersion int `json:"sketch_version"`
+	}
+	if json.Unmarshal(content, &stamp) != nil {
+		return 0
+	}
+	return stamp.SketchVersion
+}
 
 var stamp = regexp.MustCompile(`(?m)^<!-- written against sketch v([0-9]+) -->[ \t]*\r?\n?`)
 
