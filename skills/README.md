@@ -8,6 +8,7 @@ Skills that teach a coding agent (Claude Code or any agent that reads `SKILL.md`
 | [scad-printability](scad-printability/SKILL.md) | Proving every feature above the bed is supported, before a model is called done |
 | [scad-copy-part](scad-copy-part/SKILL.md) | Copying a real part from a scan or photo with `measure_part`, asking for what can't be measured |
 | [fritzing-workbench](fritzing-workbench/SKILL.md) | Building and checking breadboard/schematic/PCB sketches |
+| [circuit-enclosure](circuit-enclosure/SKILL.md) | A printed case around a Fritzing circuit: `get_enclosure` / `set_enclosure`, `import_circuit`, asking for what nobody measured |
 | [orcaslicer-print](orcaslicer-print/SKILL.md) | Importing, slicing and printing, with the confirm rules for the real printer |
 
 ## Install

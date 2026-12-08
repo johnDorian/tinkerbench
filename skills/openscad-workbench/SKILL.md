@@ -35,4 +35,5 @@ Ask with `reply_comment` instead of guessing; `add_comment` pins your own questi
 
 - **scad-printability** before adding anything that starts above the bed, and before calling a model done.
 - **scad-copy-part** when the model copies a real object (scans, photos, caliper readings).
+- **circuit-enclosure** for a case around a circuit from the Fritzing workbench (`import_circuit`, `circuit.scad`): never retype the parts' sizes.
 - **orcaslicer-print** to slice and print the result.

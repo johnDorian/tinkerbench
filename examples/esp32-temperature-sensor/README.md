@@ -113,11 +113,9 @@ All part sizes are catalogue values, not measurements. `circuit.scad` marks wher
 | Part | Catalogue size (mm) | What to measure |
 |---|---|---|
 | BAT1, 3 × AAA holder | 48 × 36 × 14 | The holder, with the cells in |
-| U1, ESP32-C3 SuperMini | 22.5 × 18, height **unknown** (typical 4.5) | Underside of the board to the top of the USB-C shell: the hand-off's one open question |
+| U1, ESP32-C3 SuperMini | 22.5 × 18, height **unknown** (typical 4.5); USB-C shell sticks out 0.8 | Underside of the board to the top of the USB-C shell: the hand-off's one open question |
 | DHT1, DHT11 | 15.5 × 12 × 5.5 | The sensor body |
 | SW1, slide switch | 8.6 × 4.4 × 4.5, lever slot 7 × 3 | The switch body and lever travel |
-
-`usb_overhang` (0.8 mm, how far the USB-C shell sticks out past the board) is still typed into `case.scad`: the hand-off has no field for it yet.
 
 If your holder is a closed box with its own switch, drop the switch slot.
 

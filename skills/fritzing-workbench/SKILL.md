@@ -32,6 +32,7 @@ The fritzing MCP edits Fritzing 0.9.6 sketches on the workbench server and rende
    - After an edit, `diff_versions` (defaults to the last two versions; `from`/`to` from `list_versions` to compare further apart) says in words what changed. Use it instead of a before/after picture.
    - If `check_circuit` / `diff_versions` are missing from the tool list, the MCP client has not refreshed since the server was updated: start a new session.
 7. When it works: `set_notes` (purpose, power, build steps, what to verify on the real parts, firmware pins), then `get_wiring` to read it back. Notes go stale when the sketch changes (`get_wiring` says so); refresh them.
+8. If the circuit will go in a printed case, offer it: the **circuit-enclosure** skill takes it from `get_enclosure` to an OpenSCAD case.
 
 ## Perfboards
 
@@ -70,7 +71,7 @@ For a solderless breadboard, use `place_on_breadboard` the same way as the perfb
 - Schematic supplies: when 5V / 3V3 / GND all leave from one side of a board symbol, route them around the outside in separate lanes (one above the board, one below), connecting the outermost pin first or giving `via`, rather than through the middle where the signals run.
 - Ground symbols, power symbols and net labels can't be placed with `add_part` (Fritzing draws them itself). In a sketch that already has them (drawn in Fritzing desktop), symbols of the same kind and name count as one net in `describe_sketch`, `check_circuit` and `get_wiring`.
 - Breadboard view without a breadboard (hand-wired builds): give each board pin its own row out to the side, and run verticals from those rows to the module pins; crossings at right angles between different colours are fine.
-- A part's physical size (for an enclosure): `get_part` gives `sizes` per view in mm and, for pcb, `outline_mm` with `outline_from` (where it was found; a `silkscreen` outline is a best guess, check it against the real board).
+- A part's physical size (for an enclosure): use `get_enclosure` (see **circuit-enclosure**); it adds catalogue sizes, openings and heights. For one part's drawing, `get_part` gives `sizes` per view in mm and, for pcb, `outline_mm` with `outline_from` (where it was found; a `silkscreen` outline is a best guess, check it against the real board).
 - `part_image` takes a `module_id`, not a part title, to see a part on its own.
 
 ## Parts with broken art

@@ -61,13 +61,14 @@ Data lives in `./data/<app>`. The images are amd64 only.
 
 ## Together or on their own
 
-The three workbenches are built to work as one bench for a whole project: wire up the electronics in Fritzing, model the enclosure, mounts or replacement parts around them in OpenSCAD, then slice and print in OrcaSlicer. The agent connects to all three at once, so it can carry the board size, connector positions and mounting holes from the circuit over to the model, and the slicer can import models straight from the OpenSCAD workbench (see below).
+The three workbenches are built to work as one bench for a whole project: wire up the electronics in Fritzing, model the enclosure, mounts or replacement parts around them in OpenSCAD, then slice and print in OrcaSlicer. The agent connects to all three at once. The circuit reaches the model through a hand-off: Fritzing's `get_enclosure` describes every physical part (size, openings such as USB ports and switch levers, what it needs, which values nobody measured yet), and the OpenSCAD workbench's `import_circuit` turns that into a generated `circuit.scad` the case is built on, so a changed circuit or a new measurement updates the case instead of leaving it behind (the [circuit-enclosure](skills/circuit-enclosure/SKILL.md) skill, worked through in the [example](examples/esp32-temperature-sensor/)). The slicer imports models straight from the OpenSCAD workbench (see below).
 
 Each one also works by itself. Run only the app you need: the OpenSCAD workbench without a slicer, Fritzing for a circuit that never gets a case, or the slicer with STLs from anywhere. None of them needs the others to start, and the links between them are optional settings.
 
 ## Connecting the apps
 
 - `SLICER_URL` on the OpenSCAD workbench (the slicer as the browser reaches it) shows a "Slice" button that opens the current model in the slicer.
+- `FRITZING_URL` on the OpenSCAD workbench (server to server) offers `import_circuit`, which reads a sketch's enclosure hand-off from the Fritzing workbench.
 - `OPENSCAD_URL` (server to server) and `OPENSCAD_PUBLIC_URL` (for links) on the slicer let it import STLs from the workbench.
 - `PRINTER_URL` on the slicer points to a Moonraker API. Without it, slicing works and printing is disabled. The default presets are for an Anycubic Kobra 3; change them with `DEFAULT_MACHINE`, `DEFAULT_PROCESS` and `DEFAULT_FILAMENT`.
 

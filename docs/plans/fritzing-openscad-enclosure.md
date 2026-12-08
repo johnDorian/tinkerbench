@@ -1,12 +1,6 @@
 # Plan: from a Fritzing circuit to an OpenSCAD case (modules and wires)
 
-Status: in progress. Steps 1–4 done 2026-12-08 (format, Fritzing v1, OpenSCAD v1, the example
-rebuilt on `circuit.scad`: identical case, measurement round trip works). Next: step 5.
-
-Found in step 4, for step 5: the example records `wiring: soldered` (its build steps solder every
-wire) instead of the Dupont this plan assumed; `usb_overhang` (how far a port sticks out past the
-board) has no hand-off field yet; the question for an artwork-sized part reads badly ("height from
-the underside of the Battery, measured").
+Status: done 2026-12-08 (steps 1–5). Left for later: see "Later" and "Follow-ups" at the end.
 
 ## Goal
 
@@ -98,6 +92,8 @@ is visible and can be corrected with `as` (1b).
   for sizes, a string for `wiring`). The object field itself stays `null`.
 - `wiring_source` is `decided` or `default`; a default wiring is also listed in `unknowns`.
 - `orphans` lists decision titles whose part no longer exists (`{ "title", "reason" }`).
+- Every opening has `protrudes_mm`: how far the port's shell sticks out past the face (0 when
+  flush; the SuperMini's USB-C shell is 0.8). A case uses it to set the board back from the wall.
 - `pcb_thickness_mm` is `null` for parts without a board; that `null` means "not applicable" and is
   not an unknown.
 - A size with no catalogue value and no artwork gets `typical` 10 mm in its unknown (placeholder).
@@ -310,3 +306,14 @@ UI work in this plan.
 - Reference objects drawn translucent in the 3D viewer (a separate render of the `%` objects).
 - STEP models for catalogue parts (see the STEP import idea) replacing the boxes.
 - A per-object "measure me" view in the Fritzing UI that writes `set_enclosure` directly.
+
+## Follow-ups (from step 5)
+
+- Catalogue values other than the example's four parts are typical figures, several derived (AA/AAA
+  holders from cell size plus wall) or guessed (HC-SR04 transducer and tactile button cap positions).
+  Every `protrudes_mm` except the SuperMini's 0.8 is an assumed 0; micro/mini USB sockets often
+  stand out. Check entries against real parts as they get used.
+- `enclosure_stale` turns true after any sketch save (like `notes_stale`), even a wire move that
+  changes nothing physical. Comparing the built hand-off instead of the version would be quieter.
+- The hand-edit warning for `circuit.scad` is shown on MCP saves only, not on saves from the web UI.
+- An `enclosure.json` written before `protrudes_mm` existed with opening overrides no longer loads.
