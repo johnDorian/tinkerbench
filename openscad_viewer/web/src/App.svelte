@@ -19,6 +19,7 @@
   let partsVersion = $state(0) // bumped when the per-part renders finish (parts_done)
   let viewer = $state.raw() // the Viewer component: showComment() for the "show in 3D" buttons
   let changedFiles = $state(new Set())
+  let codeDirty = $state(false) // unsaved edits in the code pane
   let error = $state('')
   let connected = $state(false)
   let activity = $state([]) // recent events, newest first
@@ -124,8 +125,14 @@
     if (current) versions = (await guard(() => api.history(current))) ?? []
   }
 
-  function select(name) {
-    if (name === current) return
+  // Switch project; asks first when the code pane has unsaved edits (force skips that).
+  // Returns false when the person keeps the current project.
+  function select(name, force = false) {
+    if (name === current) return true
+    if (!force && codeDirty && !confirm('Discard unsaved changes?')) {
+      history.replaceState(null, '', current ? '#/' + encodeURIComponent(current) : '#')
+      return false
+    }
     current = name
     preview = null
     measuring = null
@@ -134,6 +141,7 @@
     selectedFile = 'main.scad'
     history.replaceState(null, '', name ? '#/' + encodeURIComponent(name) : '#')
     loadProject()
+    return true
   }
 
   function flash(file) {
@@ -148,14 +156,14 @@
     activity = [e, ...activity].slice(0, 50)
     if (e.kind === 'project_created' || e.kind === 'project_deleted') loadProjects()
     // parts_done is background work on a project; it does not pull the view over to that project.
-    if (follow && e.source !== 'web' && e.project !== current && e.kind !== 'project_deleted' && e.kind !== 'parts_done') {
+    if (follow && e.source !== 'web' && e.project !== current && e.kind !== 'project_deleted' && e.kind !== 'parts_done' && !codeDirty) {
       select(e.project)
       return
     }
     if (e.project !== current) return
     switch (e.kind) {
       case 'project_deleted':
-        select('')
+        select('', true)
         break
       case 'file_changed':
         if (e.source !== 'web' && follow) selectedFile = e.file
@@ -260,7 +268,7 @@
   function describe(e) {
     const by = who(e.source)
     switch (e.kind) {
-      case 'file_changed': return `${by} saved ${e.file}`
+      case 'file_changed': return `${by} saved ${e.file}${e.detail ? ` · ${e.detail}` : ''}`
       case 'render_started': return `${by} started a render`
       case 'render_done': return e.ok ? 'render finished' : 'render failed'
       case 'project_created': return `${by} created the project`
@@ -284,7 +292,7 @@
       <span class="brand-name">OpenSCAD <span class="brand-sub">Workbench</span></span>
     </div>
     <div class="group">
-      <select value={current} onchange={(e) => select(e.currentTarget.value)}>
+      <select value={current} onchange={(e) => { if (!select(e.currentTarget.value)) e.currentTarget.value = current }}>
         {#if !current}<option value="">Choose a project…</option>{/if}
         {#each projects as p (p.name)}<option value={p.name}>{p.name}</option>{/each}
       </select>
@@ -318,8 +326,11 @@
       <!-- hidden, not unmounted: an unsaved edit in the editor survives hiding the code -->
       <section class="panel code" hidden={!showCode}>
           <CodePane
+            project={current}
             files={project.content}
             bind:selected={selectedFile}
+            {follow}
+            bind:dirty={codeDirty}
             {marks}
             changed={changedFiles}
             {preview}

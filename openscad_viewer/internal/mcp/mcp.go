@@ -26,7 +26,7 @@ const instructionsTmpl = `OpenSCAD workbench for designing 3D-printable parts. A
 Each project is a folder of .scad files; main.scad is rendered. Other files can be used from it with include <x.scad> / use <x.scad>. Libraries installed: BOSL2 (include <BOSL2/std.scad>).
 Units are millimetres, Z is up, the print bed is the XY plane at z=0; keep parts on the bed (min z = 0) and inside a %s mm bed.
 Workflow: create_project or get_project -> write_file / edit_file (renders automatically and returns errors, warnings, echo() output and the bounding box) -> snapshot to look at the result -> iterate.
-Put tunable dimensions as top-level variables (customizer style) at the top of main.scad; render with params overrides them without editing code.
+Put tunable dimensions as top-level variables (customizer style) at the top of main.scad; set_variables saves new values for them, and render with params tries values without saving.
 Every save is a version: list_versions / restore_version undo mistakes. Pass by (your name) on writes so history shows who changed what.
 The person can comment on lines of code in the UI, optionally with a suggestion (replacement code for those lines). get_project shows open comments; when asked to address them: list_comments, make the change (apply_suggestion applies a suggestion verbatim, or edit yourself), reply_comment saying what you did, then resolve_comment. Ask questions with reply_comment instead of guessing; add_comment leaves your own note on a line for the person.
 Name the physical pieces of a model: wrap each distinct piece in part("lid") (short lowercase names; use the same name for the same piece) and start main.scad with use <workbench.scad>. Mark holes and small details with feature("M3 hole", [x, y, z]), a point in absolute model mm. list_parts gives the parts, their bounding boxes and the source line of each. Anything outside every part still renders, but it can't be selected in the viewer; wrap it too.
@@ -172,6 +172,24 @@ type unknownTool string
 
 func (u unknownTool) Error() string { return "unknown tool: " + string(u) }
 
+// editFileSchema is the input schema of edit_file: old_string/new_string or edits, not both.
+func editFileSchema(proj, file, note, doRender, source map[string]any) map[string]any {
+	str := func(d string) map[string]any { return map[string]any{"type": "string", "description": d} }
+	item := obj(map[string]any{"old_string": str("Exact text to replace"), "new_string": str("Replacement (may be empty)"),
+		"replace_all": map[string]any{"type": "boolean"}}, "old_string", "new_string")
+	s := obj(map[string]any{"project": proj, "file": file,
+		"old_string": str("Exact text to replace (single edit)"), "new_string": str("Replacement (single edit)"),
+		"replace_all": map[string]any{"type": "boolean"},
+		"edits": map[string]any{"type": "array", "minItems": 1, "items": item,
+			"description": "Several replacements, applied in order (one version, one render, all or nothing)"},
+		"note": note, "render": doRender, "by": source}, "project")
+	s["anyOf"] = []any{
+		map[string]any{"required": []string{"old_string", "new_string"}},
+		map[string]any{"required": []string{"edits"}},
+	}
+	return s
+}
+
 func obj(props map[string]any, required ...string) map[string]any {
 	s := map[string]any{"type": "object", "properties": props, "additionalProperties": false}
 	if len(required) > 0 {
@@ -223,9 +241,12 @@ func mcpTools(base string) []map[string]any {
 			obj(map[string]any{"project": proj, "file": file, "numbered": map[string]any{"type": "boolean"}}, "project"), true, false),
 		tool("write_file", "Replace (or create) a source file with content, then render. Returns the render result.",
 			obj(map[string]any{"project": proj, "file": file, "content": str("Full file content"), "note": note, "render": doRender, "by": source}, "project", "content"), false, false),
-		tool("edit_file", "Replace old_string with new_string in a source file (exact match, must be unique unless replace_all), then render. Cheaper than write_file for small changes.",
-			obj(map[string]any{"project": proj, "file": file, "old_string": str("Exact text to replace"), "new_string": str("Replacement"),
-				"replace_all": map[string]any{"type": "boolean"}, "note": note, "render": doRender, "by": source}, "project", "old_string", "new_string"), false, false),
+		tool("edit_file", "Replace text in a source file, then render. Either old_string/new_string (exact match, must be unique unless replace_all) or edits: a list of such replacements, applied in order, each to the result of the one before. Prefer edits over several edit_file calls: it is one version and one render. All or nothing: if any edit fails, nothing is saved and the error names its index. Use write_file only for a new file or a real rewrite. The result lists the changed line numbers.",
+			editFileSchema(proj, file, note, doRender, source), false, false),
+		tool("set_variables", "Set the values of top-level variables (name = expression; lines) in a source file, e.g. {\"wall\": 2.4, \"hole_d\": 3.2}, then render. Only the expression changes: the rest of the line, such as a // [1:0.5:10] customizer comment, is kept. Saved as one version with a note like \"wall 2 → 2.4\" unless note is given. This is the cheap way to change dimensions; the change is saved, unlike render's params, which only try values. Unknown names are an error that lists the variables the file has; nothing is saved.",
+			obj(map[string]any{"project": proj, "file": file,
+				"values": map[string]any{"type": "object", "additionalProperties": true, "description": "Variable name -> value: number, boolean, string, array (vectors) or null (undef)"},
+				"note":   note, "render": doRender, "by": source}, "project", "values"), false, false),
 		tool("delete_file", "Delete a source file other than main.scad (its history is kept), then render.",
 			obj(map[string]any{"project": proj, "file": file, "by": source}, "project", "file"), false, true),
 		tool("render", "Render main.scad to STL. Returns ok, errors, warnings, echo() output, duration and stats (triangles, bounding box min/max/size in mm, volume in mm³). On failure the previous model stays in the viewer.",
@@ -390,6 +411,42 @@ func intOr(a args, k string, def int) int {
 	return def
 }
 
+// edits reads edit_file's replacements: either old_string/new_string/replace_all (one edit,
+// errors without an index) or edits, a list of the same objects (errors name the index).
+func (a args) edits() ([]project.Edit, bool, error) {
+	_, hasOld := a["old_string"]
+	_, hasNew := a["new_string"]
+	list, hasList := a["edits"]
+	if !hasList {
+		return []project.Edit{{Old: a.str("old_string"), New: a.str("new_string"), ReplaceAll: a.boolean("replace_all", false)}}, false, nil
+	}
+	if hasOld || hasNew {
+		return nil, false, errors.New("give either old_string/new_string or edits, not both")
+	}
+	items, ok := list.([]any)
+	if !ok || len(items) == 0 {
+		return nil, false, errors.New("edits must be a non-empty array of {old_string, new_string, replace_all?}")
+	}
+	out := make([]project.Edit, 0, len(items))
+	for i, raw := range items {
+		m, ok := raw.(map[string]any)
+		if !ok {
+			return nil, false, fmt.Errorf("edits[%d] must be an object {old_string, new_string, replace_all?}", i)
+		}
+		old, ok := m["old_string"].(string)
+		if !ok {
+			return nil, false, fmt.Errorf("edits[%d]: old_string is required", i)
+		}
+		repl, ok := m["new_string"].(string)
+		if !ok {
+			return nil, false, fmt.Errorf("edits[%d]: new_string is required (use \"\" to delete)", i)
+		}
+		ra, _ := m["replace_all"].(bool)
+		out = append(out, project.Edit{Old: old, New: repl, ReplaceAll: ra})
+	}
+	return out, true, nil
+}
+
 func (a args) mode() app.RenderMode {
 	if a.boolean("render", true) {
 		return app.RenderSync
@@ -452,8 +509,20 @@ func (m *Server) call(ctx context.Context, name string, raw map[string]any) ([]a
 		return saved(res, err)
 
 	case "edit_file":
-		res, err := m.app.EditFile(ctx, p, a.file(), a.str("old_string"), a.str("new_string"), a.boolean("replace_all", false), a.by(), a.str("note"), a.mode())
-		return saved(res, err)
+		edits, numbered, err := a.edits()
+		if err != nil {
+			return nil, err
+		}
+		res, err := m.app.EditFile(ctx, p, a.file(), edits, numbered, a.by(), a.str("note"), a.mode())
+		return savedEdit(res, err)
+
+	case "set_variables":
+		values, ok := a["values"].(map[string]any)
+		if !ok || len(values) == 0 {
+			return nil, errors.New("values is required: an object of variable name -> value, e.g. {\"wall\": 2.4}")
+		}
+		res, err := m.app.SetVariables(ctx, p, a.file(), values, a.by(), a.str("note"), a.mode())
+		return savedEdit(res, err)
 
 	case "delete_file":
 		res, err := m.app.DeleteFile(ctx, p, a.str("file"), a.by(), app.RenderSync)
@@ -740,6 +809,15 @@ func axisText(n [3]float64) string {
 		}
 	}
 	return vecText(n)
+}
+
+// savedEdit is saved with a first text line saying which lines the edit touched.
+func savedEdit(res app.SaveResult, err error) ([]any, error) {
+	out, err := saved(res, err)
+	if err != nil {
+		return nil, err
+	}
+	return append([]any{text("changed lines: " + project.FormatLines(res.Changed))}, out...), nil
 }
 
 func saved(res app.SaveResult, err error) ([]any, error) {

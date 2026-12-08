@@ -14,13 +14,3 @@
     --c-builtin: #61afef; --c-title: #fb923c; --c-meta: #e5c07b;
   }
 }
-
-/* highlight.js tokens */
-.hljs-keyword, .hljs-selector-tag { color: var(--c-keyword); }
-.hljs-number, .hljs-literal { color: var(--c-number); }
-.hljs-string { color: var(--c-string); }
-.hljs-comment { color: var(--c-comment); font-style: italic; }
-.hljs-built_in { color: var(--c-builtin); }
-.hljs-title, .hljs-title.function_ { color: var(--c-title); }
-.hljs-meta, .hljs-keyword.hljs-meta { color: var(--c-meta); }
-.hljs-params { color: inherit; }

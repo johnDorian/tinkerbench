@@ -16,8 +16,9 @@ Tools:
 | --- | --- |
 | `list_projects`, `get_project`, `read_file` | Read projects, their sources and the last render result |
 | `create_project` | New project with `main.scad` (given source or a template), rendered right away |
-| `write_file`, `edit_file`, `delete_file` | Change sources. Each change is saved as a version, re-rendered, and returns errors, warnings, `echo()` output, bounding box and volume |
-| `render` | Render again, optionally with customizer `params` (`{"width": 40}`) that override top-level variables. Params are stored with the project |
+| `write_file`, `edit_file`, `delete_file` | Change sources. Each change is saved as a version, re-rendered, and returns errors, warnings, `echo()` output, bounding box and volume. `edit_file` takes one `old_string`/`new_string` or a list `edits` applied in order (one version, all or nothing); the result names the changed lines |
+| `set_variables` | Set top-level variables (`wall = 2;` → `values: {"wall": 2.4}`) in `main.scad` or another file, keeping the rest of each line such as a `// [1:0.5:10]` customizer comment. Saved as a version (the note reads `wall 2 → 2.4`) and rendered. The cheap way to change dimensions |
+| `render` | Render again, optionally with customizer `params` (`{"width": 40}`) that override top-level variables for this render. Params are stored with the project and tried, not saved to the source: use `set_variables` to change the source |
 | `snapshot` | PNG images of the model from `iso`/`front`/`top`/… so the agent can see what it built. `source=true` previews `main.scad` instead, which shows `color()` and `#` debug modifiers |
 | `list_versions`, `get_version`, `restore_version` | Undo |
 | `set_description` | Describe the part |

@@ -46,6 +46,9 @@ func New(store *project.Store, r *render.Renderer, hub *events.Hub) *App {
 type SaveResult struct {
 	Version project.Version `json:"version"`
 	Render  *render.Result  `json:"render,omitempty"`
+	// Changed are the 1-based lines of the saved file that an edit touched. Only the edit paths
+	// set it; the MCP result says them in words.
+	Changed []int `json:"-"`
 }
 
 func (a *App) publish(kind, name, file, by string) {
@@ -53,7 +56,8 @@ func (a *App) publish(kind, name, file, by string) {
 }
 
 func (a *App) after(ctx context.Context, name, file, by string, v project.Version, mode RenderMode) (SaveResult, error) {
-	a.publish(events.FileChanged, name, file, by)
+	// Detail carries the version note, so the feed can say what changed ("wall 2 → 2.4").
+	a.Hub.Publish(events.Event{Kind: events.FileChanged, Project: name, File: file, Source: by, Detail: v.Note})
 	res := SaveResult{Version: v}
 	switch mode {
 	case RenderSync:
@@ -91,12 +95,32 @@ func (a *App) WriteFile(ctx context.Context, name, file, content, by, note strin
 	return a.after(ctx, name, file, by, v, mode)
 }
 
-func (a *App) EditFile(ctx context.Context, name, file, old, new string, all bool, by, note string, mode RenderMode) (SaveResult, error) {
-	v, err := a.Store.EditFile(name, file, old, new, all, by, note)
+// EditFile applies one or more exact-text edits to a file as one version (all or nothing).
+// numbered says the edits came as a list, so an error names the failing index.
+func (a *App) EditFile(ctx context.Context, name, file string, edits []project.Edit, numbered bool, by, note string, mode RenderMode) (SaveResult, error) {
+	v, lines, err := a.Store.EditFiles(name, file, edits, numbered, by, note)
 	if err != nil {
 		return SaveResult{}, err
 	}
-	return a.after(ctx, name, file, by, v, mode)
+	res, err := a.after(ctx, name, file, by, v, mode)
+	res.Changed = lines
+	return res, err
+}
+
+// SetVariables sets top-level variables of a file (values are JSON-style, as in render params)
+// and saves the result as one version.
+func (a *App) SetVariables(ctx context.Context, name, file string, values map[string]any, by, note string, mode RenderMode) (SaveResult, error) {
+	lits, err := FormatParams(values)
+	if err != nil {
+		return SaveResult{}, err
+	}
+	v, lines, err := a.Store.SetVariables(name, file, lits, by, note)
+	if err != nil {
+		return SaveResult{}, err
+	}
+	res, err := a.after(ctx, name, file, by, v, mode)
+	res.Changed = lines
+	return res, err
 }
 
 func (a *App) DeleteFile(ctx context.Context, name, file, by string, mode RenderMode) (SaveResult, error) {

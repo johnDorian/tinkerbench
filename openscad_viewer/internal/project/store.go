@@ -18,7 +18,6 @@ import (
 	"path/filepath"
 	"regexp"
 	"sort"
-	"strings"
 	"sync"
 	"time"
 )
@@ -311,27 +310,8 @@ func (s *Store) write(d, file, content, by, note string) (Version, error) {
 
 // EditFile replaces old with new in a file. old must occur exactly once unless replaceAll.
 func (s *Store) EditFile(name, file, old, new string, replaceAll bool, by, note string) (Version, error) {
-	if old == "" {
-		return Version{}, errors.New("old_string is empty")
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	content, err := s.ReadFile(name, file)
-	if err != nil {
-		return Version{}, err
-	}
-	switch n := strings.Count(content, old); {
-	case n == 0:
-		return Version{}, fmt.Errorf("old_string not found in %s", file)
-	case n > 1 && !replaceAll:
-		return Version{}, fmt.Errorf("old_string occurs %d times in %s; add context to make it unique or set replace_all", n, file)
-	}
-	if replaceAll {
-		content = strings.ReplaceAll(content, old, new)
-	} else {
-		content = strings.Replace(content, old, new, 1)
-	}
-	return s.write(s.Dir(name), file, content, by, note)
+	v, _, err := s.edit(name, file, []Edit{{Old: old, New: new, ReplaceAll: replaceAll}}, false, by, note)
+	return v, err
 }
 
 // DeleteFile removes a source file (not main.scad); its history is kept.
