@@ -11,6 +11,10 @@ import (
 // not part of what Fritzing gets (render bundle) or what is downloaded as .fzz.
 const NotesFile = "notes.md"
 
+// EnclosureFile holds the decisions about the circuit's parts for the case (enclosure package): an
+// ordinary versioned project file that is left out of the .fzz bundle, as notes.md is.
+const EnclosureFile = "enclosure.json"
+
 var stamp = regexp.MustCompile(`(?m)^<!-- written against sketch v([0-9]+) -->[ \t]*\r?\n?`)
 
 // ParseNotes splits stored notes into the body and the sketch version they were written against

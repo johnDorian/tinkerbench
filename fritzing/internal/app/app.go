@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/johnDorian/tinkerbench/fritzing/internal/enclosure"
 	"github.com/johnDorian/tinkerbench/fritzing/internal/events"
 	"github.com/johnDorian/tinkerbench/fritzing/internal/parts"
 	"github.com/johnDorian/tinkerbench/fritzing/internal/project"
@@ -56,8 +57,8 @@ func (a *App) publish(kind, name, file, by string) {
 func (a *App) after(ctx context.Context, name, file, by string, v project.Version, mode RenderMode) (SaveResult, error) {
 	a.publish(events.FileChanged, name, file, by)
 	res := SaveResult{Version: v}
-	if file == project.NotesFile {
-		mode = NoRender // notes are not part of the circuit
+	if file == project.NotesFile || file == project.EnclosureFile {
+		mode = NoRender // notes and the case decisions are not part of the circuit
 	}
 	switch mode {
 	case RenderSync:
@@ -132,6 +133,9 @@ func checkContent(file, content string) error {
 		return err
 	case strings.HasSuffix(file, ".fzp"):
 		_, err := parts.ParseFZP([]byte(content))
+		return err
+	case file == project.EnclosureFile:
+		_, err := enclosure.ParseDecisions([]byte(content))
 		return err
 	}
 	return nil
@@ -604,7 +608,7 @@ func (a *App) collectBundle(name string) ([]project.File, error) {
 	}
 	files := all[:0:0]
 	for _, f := range all {
-		if f.Name != project.NotesFile { // Fritzing only expects its own files in the bundle
+		if f.Name != project.NotesFile && f.Name != project.EnclosureFile { // Fritzing only expects its own files in the bundle
 			files = append(files, f)
 		}
 	}

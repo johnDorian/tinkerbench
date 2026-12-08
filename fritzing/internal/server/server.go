@@ -59,6 +59,7 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("GET /api/projects/{p}/views/{v}", s.viewSVG)
 	mux.HandleFunc("GET /api/projects/{p}/wiring", s.wiring)
 	mux.HandleFunc("GET /api/projects/{p}/wiring.md", s.wiringMD)
+	mux.HandleFunc("GET /api/projects/{p}/enclosure", s.enclosure)
 	mux.HandleFunc("PUT /api/projects/{p}/notes", s.putNotes)
 	mux.HandleFunc("GET /api/projects/{p}/snapshot.png", s.snapshot)
 	mux.HandleFunc("GET /api/projects/{p}/download.fzz", s.download)
@@ -231,6 +232,17 @@ func (s *Server) wiringMD(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="%s-wiring.md"`, p))
 	}
 	w.Write([]byte(wr.Markdown()))
+}
+
+// enclosure is the hand-off for the OpenSCAD workbench: the circuit's objects, their sizes and
+// openings, and the open questions (see internal/enclosure).
+func (s *Server) enclosure(w http.ResponseWriter, r *http.Request) {
+	h, err := s.app.Enclosure(r.PathValue("p"))
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	writeJSON(w, 200, h)
 }
 
 func (s *Server) putNotes(w http.ResponseWriter, r *http.Request) {

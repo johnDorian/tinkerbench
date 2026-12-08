@@ -1,0 +1,74 @@
+{
+  "format": 1,
+  "sketch": "esp32c3-dht11-sensor",
+  "sketch_version": 1,
+  "wiring": "dupont",
+  "wiring_source": "default",
+  "objects": [
+    {
+      "title": "BAT1",
+      "name": "3 x AAA battery holder",
+      "kind": "power",
+      "size_mm": { "x": 48, "y": 36, "z": 14 },
+      "pcb_thickness_mm": null,
+      "source": { "size": "catalogue", "z": "catalogue", "match": "catalogue:holder-3xAAA" },
+      "openings": [],
+      "headers": [],
+      "needs": [],
+      "outside": false
+    },
+    {
+      "title": "DHT1",
+      "name": "DHT11",
+      "kind": "sensor",
+      "size_mm": { "x": 15.5, "y": 12, "z": 5.5 },
+      "pcb_thickness_mm": null,
+      "source": { "size": "catalogue", "z": "catalogue", "match": "catalogue:dht11" },
+      "openings": [],
+      "headers": [],
+      "needs": [{ "kind": "airflow" }, { "kind": "away-from-heat" }],
+      "outside": false
+    },
+    {
+      "title": "SW1",
+      "name": "Slide switch SPDT (SS12D00)",
+      "kind": "switch",
+      "size_mm": { "x": 8.6, "y": 4.4, "z": 4.5 },
+      "pcb_thickness_mm": null,
+      "source": { "size": "catalogue", "z": "catalogue", "match": "catalogue:slide-switch-ss12d00" },
+      "openings": [
+        { "kind": "lever", "face": "+z", "at_mm": [4.3, 2.2], "hole_mm": [7, 3], "source": "catalogue" }
+      ],
+      "headers": [],
+      "needs": [],
+      "outside": false
+    },
+    {
+      "title": "U1",
+      "name": "ESP32-C3 SuperMini",
+      "kind": "module",
+      "size_mm": { "x": 22.5, "y": 18, "z": null },
+      "pcb_thickness_mm": 1.0,
+      "source": { "size": "catalogue", "z": "unknown", "match": "catalogue:esp32-c3-supermini" },
+      "openings": [
+        { "kind": "usb-c", "face": "-x", "at_mm": [9, 2.6], "hole_mm": [12.5, 7], "source": "catalogue" }
+      ],
+      "headers": [
+        { "pins": 8, "side": "+y", "pitch_mm": 2.54 },
+        { "pins": 8, "side": "-y", "pitch_mm": 2.54 }
+      ],
+      "needs": [{ "kind": "antenna-keepout", "face": "+x", "depth_mm": 6 }],
+      "outside": false
+    }
+  ],
+  "excluded": [
+    { "title": "R1", "reason": "small inline part" },
+    { "title": "R2", "reason": "small inline part" },
+    { "title": "R3", "reason": "small inline part" }
+  ],
+  "orphans": [],
+  "unknowns": [
+    { "title": "", "field": "wiring", "ask": "Dupont connectors on the header pins or wires soldered directly?", "typical": "dupont" },
+    { "title": "U1", "field": "size_mm.z", "ask": "height of the ESP32-C3 SuperMini from the underside of the board to the top of the USB-C shell", "typical": 4.5 }
+  ]
+}

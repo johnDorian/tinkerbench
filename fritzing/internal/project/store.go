@@ -114,8 +114,8 @@ func ValidName(name string) error {
 
 // ValidFile reports whether file is a usable project file name.
 func ValidFile(file string) error {
-	if !fileRe.MatchString(file) && file != NotesFile {
-		return fmt.Errorf("invalid file name %q: letters, digits, - _ and ., ending in .fz, .fzp or .svg (or %s)", file, NotesFile)
+	if !fileRe.MatchString(file) && file != NotesFile && file != EnclosureFile {
+		return fmt.Errorf("invalid file name %q: letters, digits, - _ and ., ending in .fz, .fzp or .svg (or %s, %s)", file, NotesFile, EnclosureFile)
 	}
 	return nil
 }

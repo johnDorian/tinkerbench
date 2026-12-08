@@ -1,0 +1,64 @@
+{
+  "format": 1,
+  "entries": [
+    {
+      "id": "esp32-c3-supermini",
+      "name": "ESP32-C3 SuperMini",
+      "kind": "module",
+      "match": { "name_regexp": "(?i)esp32[ -]?c3.*super[ -]?mini" },
+      "size_mm": { "x": 22.5, "y": 18, "z": null },
+      "typical": { "z": 4.5 },
+      "ask": { "size_mm.z": "height of the ESP32-C3 SuperMini from the underside of the board to the top of the USB-C shell" },
+      "pcb_thickness_mm": 1.0,
+      "openings": [
+        { "kind": "usb-c", "face": "-x", "at_mm": [9, 2.6], "hole_mm": [12.5, 7] }
+      ],
+      "headers": [
+        { "pins": 8, "side": "+y", "pitch_mm": 2.54 },
+        { "pins": 8, "side": "-y", "pitch_mm": 2.54 }
+      ],
+      "needs": [
+        { "kind": "antenna-keepout", "face": "+x", "depth_mm": 6 }
+      ]
+    },
+    {
+      "id": "dht11",
+      "name": "DHT11",
+      "kind": "sensor",
+      "match": { "name_regexp": "(?i)dht ?-?11" },
+      "size_mm": { "x": 15.5, "y": 12, "z": 5.5 },
+      "pcb_thickness_mm": null,
+      "openings": [],
+      "headers": [],
+      "needs": [
+        { "kind": "airflow" },
+        { "kind": "away-from-heat" }
+      ]
+    },
+    {
+      "id": "holder-3xAAA",
+      "name": "3 x AAA battery holder",
+      "kind": "power",
+      "manual": true,
+      "match": {},
+      "size_mm": { "x": 48, "y": 36, "z": 14 },
+      "pcb_thickness_mm": null,
+      "openings": [],
+      "headers": [],
+      "needs": []
+    },
+    {
+      "id": "slide-switch-ss12d00",
+      "name": "Slide switch SPDT (SS12D00)",
+      "kind": "switch",
+      "match": { "modules": ["SparkFun-Electromechanical-SWITCH-SPDT-PTH"] },
+      "size_mm": { "x": 8.6, "y": 4.4, "z": 4.5 },
+      "pcb_thickness_mm": null,
+      "openings": [
+        { "kind": "lever", "face": "+z", "at_mm": [4.3, 2.2], "hole_mm": [7, 3] }
+      ],
+      "headers": [],
+      "needs": []
+    }
+  ]
+}
