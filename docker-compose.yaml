@@ -15,6 +15,7 @@ services:
     environment:
       PUBLIC_URL: http://localhost:8020
       SLICER_URL: http://localhost:8050
+      FRITZING_URL: http://fritzing:8030          # container to container (import_circuit)
       BED_SIZE: ${BED_SIZE:-220x220}
       RENDER_CONCURRENCY: 2
     volumes:

@@ -1,6 +1,12 @@
 # Plan: from a Fritzing circuit to an OpenSCAD case (modules and wires)
 
-Status: in progress. Steps 1–3 (format, Fritzing v1, OpenSCAD v1) done 2026-12-08; next: step 4, the example.
+Status: in progress. Steps 1–4 done 2026-12-08 (format, Fritzing v1, OpenSCAD v1, the example
+rebuilt on `circuit.scad`: identical case, measurement round trip works). Next: step 5.
+
+Found in step 4, for step 5: the example records `wiring: soldered` (its build steps solder every
+wire) instead of the Dupont this plan assumed; `usb_overhang` (how far a port sticks out past the
+board) has no hand-off field yet; the question for an artwork-sized part reads badly ("height from
+the underside of the Battery, measured").
 
 ## Goal
 
