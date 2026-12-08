@@ -302,7 +302,7 @@
     itemsVersion++
   }
 
-  // Hidden parts, hover dimming and the wireframe toggle all come down to per-item flags.
+  // Hidden parts, the hover glow and the wireframe toggle all come down to per-item flags.
   $effect(() => {
     itemsVersion
     const hp = hoverPart
@@ -310,15 +310,10 @@
     const wf = wireframe
     for (const it of items) {
       const off = hid.has(it.name)
-      const dim = hp != null && hp !== it.name
       it.mesh.visible = !off
       it.edges.visible = !off && !wf
       it.material.wireframe = wf
-      it.material.transparent = dim
-      it.material.opacity = dim ? 0.2 : 1
-      it.material.depthWrite = !dim
       it.material.emissive.set(hp != null && hp === it.name ? 0x4a2c08 : 0x000000)
-      it.edges.material.opacity = dim ? 0.05 : 0.25
     }
   })
 
