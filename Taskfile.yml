@@ -76,3 +76,9 @@ tasks:
       - docker compose down
       - rm -f .mcp.json
       - for l in .claude/skills/*; do [ -L "$l" ] && rm "$l"; done; rmdir .claude/skills 2>/dev/null || true
+
+  blind:run:
+    desc: re-run an example blind (EXAMPLE=<folder in examples/>) - one agent builds from its prompt alone on empty workbenches, a second writes its README, which then replaces the example (see scripts/blind-run.sh)
+    cmds:
+      - scripts/blind-run.sh
+    interactive: true

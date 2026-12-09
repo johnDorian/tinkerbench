@@ -40,6 +40,8 @@ Approve the `demo-*` MCP servers when Claude Code asks, and watch http://localho
 
 **[ESP32-C3 temperature and humidity sensor on AAA batteries](examples/esp32-temperature-sensor/)**: the prompt above took this from a circuit in Fritzing (an ESP32-C3 SuperMini, a DHT11 and 3 × AAA batteries) to a printed case in OpenSCAD, and a follow-up sliced the case in OrcaSlicer. The folder has the prompt, the `.fzz` and `.scad` files, the wiring notes and screenshots of all three workbenches. It was done in one go and hasn't been built, so expect issues.
 
+The example is a blind run (`task blind:run`): a builder agent got only the prompt, the skills and empty workbenches, in a folder outside the repo, so it saw no earlier example. A second agent then wrote the README for what came out, asking the builder about its decisions; the run replaces the example folder, and git keeps the earlier versions. See [scripts/blind-run.sh](scripts/blind-run.sh) for the options; [scripts/screenshots.mjs](scripts/screenshots.mjs) takes the workbench screenshots with headless Chromium.
+
 ## Running the apps
 
 ```sh
