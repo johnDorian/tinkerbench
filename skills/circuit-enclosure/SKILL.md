@@ -34,6 +34,8 @@ The case's own numbers (wall, floor, fit clearances, lid lip) belong in `main.sc
 4. Name the orientation you give each part in a comment (which of its faces points at which wall) and `assert` what the case relies on, e.g. `assert(U1_openings[0][0] == "usb-c" && U1_openings[0][1] == "-x")`. A re-import that moves the opening then fails loudly instead of cutting a hole in the wrong place.
 5. Leave room for the wiring: Dupont housings stand about 14 mm above the header pins including the bend; soldered wires about 3 mm.
 6. Respect the needs: `airflow` vents near that part, `away-from-heat` a wall or distance from the board and regulator, `antenna-keepout` no wall material thicker than a skin and nothing metal within the given depth of that face.
+   - A LiPo pouch cell (`lipo-pouch`) gets a bay a few mm larger than the cell, because cells swell as they age. Nothing sharp should press on it, and it should sit away from the board's regulator and the charger.
+   - A charger module (`tp4056`) brings its own USB opening: cut it like the board's. When both board and charger have a USB port, label in the case or the notes which one charges.
 7. Then follow **scad-printability** as for any printed part.
 
 ## 3. When something changes
