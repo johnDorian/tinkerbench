@@ -1,98 +1,110 @@
 # esp32c3-dht11-sensor: wiring
 
+# ESP32-C3 SuperMini + DHT11 battery sensor
+
 ## Purpose
-Battery-powered temperature/humidity sensor: ESP32-C3 SuperMini + DHT11. Wakes from deep sleep, powers the DHT11, reads it, sends the reading over Wi-Fi, sleeps again.
+Battery-powered temperature and humidity sensor. The ESP32-C3 SuperMini wakes from deep sleep, reads the DHT11, sends the reading over Wi-Fi or BLE, and goes back to sleep.
 
-## Power: 3 × AAA (4.5 V nominal)
-- 3 × AAA in series → slide switch SW1 → SuperMini **5V** pin → onboard 3.3 V LDO (ME6211, ~0.1–0.25 V dropout).
-- Why 3 cells: 2 × AAA (3.0 V falling to 2.4 V) is below what the ESP32-C3 needs (3.0 V min) once the cells sag; 4 × AAA (6.0–6.4 V fresh) is near the LDO's 6.5 V limit and only burns the extra volt as heat. 3 cells run the LDO down to ~1.15 V/cell (≈3.45 V), which uses most of an alkaline cell's capacity.
-- The battery holder art is Fritzing's 2 × AA pack (no 3 × AAA part exists); the real part is a 3 × AAA holder (e.g. 3xAAA box with switch, ~48 × 35 × 14 mm).
-- Rough battery life (alkaline AAA ≈ 1000 mAh): wake every 15 min, ~1.5 s awake with Wi-Fi (static IP, no scan) → ~0.25 mAh/h incl. sleep current → about 5–6 months. With a 10 min interval and 4 s DHCP connects: ~2 months.
+## Power: 3 x AAA (decided)
+- **3 x AAA alkaline in series = 4.5 V fresh, about 3.3 V when empty.** The pack goes through SW1 to the SuperMini's **5V pin**. The onboard LDO (ME6211-type, about 0.1 V dropout at low load) then makes 3.3 V. This works down to a pack voltage of about 3.4 V, which is close to the end of an alkaline cell's useful life.
+- Why not 2 x AAA: 3.0 V fresh is below what the 3.3 V rail needs once the cells sag, and the radio brown-outs.
+- Why not 4 x AAA: 6.0 V+ from fresh alkalines is at the LDO's absolute maximum input. (4 x NiMH at 4.8 V would be fine.)
+- **The drawing uses Fritzing's 4 x AAA mount as stand-in art, because the library has no 3 x AAA holder.** Build it with a real 3 x AAA holder; the case is designed for a 3 x AAA holder.
+- Never connect the pack to the 3V3 pin.
+- **USB + batteries:** on many SuperMini boards the 5V pin connects straight to USB VBUS. Switch SW1 **off** (or take the cells out) before plugging in USB to flash.
 
-## Pins (firmware)
-| Function | Pin | Notes |
+## Connections
+| From | To | Note |
 |---|---|---|
-| DHT11 power (VDD) | GPIO4 | Drive HIGH ~1.5 s before reading (DHT11 needs ~1 s after power-up), LOW before deep sleep. Saves the DHT11's ~150 µA standby. |
-| DHT11 data | GPIO3 | 10 kΩ pull-up R1 to GPIO4 (so the pull-up is unpowered in sleep too). |
-| Battery sense | GPIO1 (ADC1_CH1) | VBAT/2 through R2/R3 100 k/100 k. Use 12 dB attenuation; VBAT = 2 × reading. Fresh 4.8 V → 2.4 V at the pin. Go to permanent sleep below ~3.5 V. |
-Strapping pins GPIO2, GPIO8 (onboard LED), GPIO9 (BOOT button) are left free.
+| BAT+ | SW1 common (P) | |
+| SW1 O | U1 5V, R2 top | switched supply |
+| BAT- | R3 bottom, U1 GND, DHT11 GND | ground |
+| U1 3V3 | DHT11 Vcc, R1 | sensor powered from 3.3 V |
+| U1 GPIO4 | DHT11 Data | R1 10k pull-up to 3V3 |
+| R2/R3 midpoint | U1 GPIO0 (A0) | battery divider 100k/100k |
 
-## Build steps
-1. **Remove (or cut the trace of) the SuperMini's red power LED** – it draws 1–3 mA permanently, which alone would empty the cells in weeks.
-2. Solder battery + → switch common (P); switch S → SuperMini 5V pin.
-3. Battery − → SuperMini GND.
-4. DHT11: VDD → GPIO4, DATA → GPIO3, GND → GND; pin 3 (NC) unconnected. 10 kΩ between DHT VDD and DATA.
-5. Divider: 100 kΩ from 5V pin to GPIO1, 100 kΩ from GPIO1 to GND.
+## Firmware
+- `DHT_PIN = 4` (GPIO4), `DHT11` type.
+- `VBAT_PIN = 0` (GPIO0/ADC1_CH0). Vbat = 2 x ADC reading (use `analogReadMilliVolts`, 11 dB attenuation). Go into long sleep or warn below about 3.4 V.
+- Strapping pins GPIO2/8/9 are left free on purpose.
+- Use deep sleep between readings (for example every 5-10 min) and keep Wi-Fi on for as short a time as possible. The divider draws about 22 uA all the time while SW1 is on.
 
 ## Check before powering up
-- If your DHT11 is a 3-pin module (blue board), it already has the pull-up: leave R1 out, and check the module's pin order (often S / + / −).
-- Measure 4.2–4.8 V on the 5V pin and 3.3 V on the 3V3 pin with the switch on.
-- **Switch the batteries off while USB is plugged in**: the SuperMini's USB 5 V and the 5V pin are tied together (possibly through a diode, depending on the clone), so USB could back-feed the cells.
-- The DHT11 is slow and coarse (±2 °C, ±5 % RH, 1 reading/s max). If you want better accuracy later, an SHT31/AHT20 fits the same case on I²C.
-
-## Not done
-- PCB view not routed (point-to-point wiring inside the case).
-- The SuperMini part is a community part (byTheTV/AirGlove on GitHub) with pin names fixed up for the checks; its PCB footprint is unverified.
+- If you use a **3-pin DHT11 module** (on a small PCB) instead of the bare 4-pin sensor: it usually has its pull-up already, so leave out R1. Its pin order differs between sellers, so read the labels.
+- Measure the pack voltage at the 5V pin: it should be under 5 V.
+- The SuperMini pinout comes from an imported community part: compare it with the silkscreen of your board.
 
 ## Connections (breadboard view)
 
 | Net | From | To | Wire |
 |---|---|---|---|
-| GND | BAT1.- (negative side) | DHT1.GND (ground) | black |
-| GND | BAT1.- (negative side) | R3.Pin 1 | black |
-| GND | BAT1.- (negative side) | U1.GND | black |
-| Net 1 | BAT1.+ (positive side) | SW1.P | red |
-| Net 2 | DHT1.VDD (supply voltage) | R1.Pin 1 | red |
-| Net 2 | DHT1.VDD (supply voltage) | U1.GPIO4 | red |
-| Net 3 | DHT1.DATA (data signal) | R1.Pin 0 | orange |
-| Net 3 | DHT1.DATA (data signal) | U1.GPIO3 | orange |
-| 5 V | R2.Pin 0 | SW1.S | red |
-| 5 V | R2.Pin 0 | U1.5V | red |
-| Net 4 | R2.Pin 1 | R3.Pin 0 | blue |
-| Net 4 | R2.Pin 1 | U1.GPIO1 | blue |
+| GND | BAT1 (3xAAA).- (negative side) | DHT1.GND (ground connection) | black |
+| GND | BAT1 (3xAAA).- (negative side) | R3.Pin 1 | black |
+| GND | BAT1 (3xAAA).- (negative side) | U1.Pin 15 | black |
+| Net 1 | BAT1 (3xAAA).+ (positive side) | SW1.P | red |
+| Net 2 | DHT1.Vcc (3.3 V - 5.5V DC) | R1.Pin 0 | red |
+| Net 2 | DHT1.Vcc (3.3 V - 5.5V DC) | U1.Pin 14 | red |
+| Net 3 | DHT1.Data (it goes directly connect to the digital signal and also it connects by a 1k ohm resistor with Vcc, It's something like this:  Data-signal -> Digital Signal                     -> 1K ohm -> Vcc) | R1.Pin 1 | orange |
+| Net 3 | DHT1.Data (it goes directly connect to the digital signal and also it connects by a 1k ohm resistor with Vcc, It's something like this:  Data-signal -> Digital Signal                     -> 1K ohm -> Vcc) | U1.Pin 13 | orange |
+| Net 4 | R2.Pin 0 | SW1.O | red |
+| Net 4 | R2.Pin 0 | U1.Pin 16 | red |
+| Net 5 | R2.Pin 1 | R3.Pin 0 | orange |
+| Net 5 | R2.Pin 1 | U1.Pin 9 | orange |
 
-Layout: 12 wires, 435 mm of wire, 4 crossings.
+Layout: 12 wires, 433 mm of wire, 3 crossings.
 
 ## Pins in use
 
 **U1**
 
-- GPIO3, net Net 3 → DHT1.DATA (data signal), R1.Pin 0
-- GPIO4, net Net 2 → DHT1.VDD (supply voltage), R1.Pin 1
-- GND, net GND → BAT1.- (negative side), DHT1.GND (ground), R3.Pin 1
-- 5V, net 5 V → R2.Pin 0, SW1.S
-- GPIO1, net Net 4 → R2.Pin 1, R3.Pin 0
+- Pin 13, net Net 3 → DHT1.Data (it goes directly connect to the digital signal and also it connects by a 1k ohm resistor with Vcc, It's something like this:
+
+Data-signal -> Digital Signal
+
+                   -> 1K ohm -> Vcc), R1.Pin 1
+- Pin 14, net Net 2 → DHT1.Vcc (3.3 V - 5.5V DC), R1.Pin 0
+- Pin 15, net GND → BAT1 (3xAAA).- (negative side), DHT1.GND (ground connection), R3.Pin 1
+- Pin 16, net Net 4 → R2.Pin 0, SW1.O
+- Pin 9, net Net 5 → R2.Pin 1, R3.Pin 0
 
 **DHT1**
 
-- VDD (supply voltage), net Net 2 → R1.Pin 1, U1.GPIO4
-- DATA (data signal), net Net 3 → R1.Pin 0, U1.GPIO3
-- GND (ground), net GND → BAT1.- (negative side), R3.Pin 1, U1.GND
+- Vcc (3.3 V - 5.5V DC), net Net 2 → R1.Pin 0, U1.Pin 14
+- Data (it goes directly connect to the digital signal and also it connects by a 1k ohm resistor with Vcc, It's something like this:
 
-**BAT1**
+Data-signal -> Digital Signal
 
-- - (negative side), net GND → DHT1.GND (ground), R3.Pin 1, U1.GND
+                   -> 1K ohm -> Vcc), net Net 3 → R1.Pin 1, U1.Pin 13
+- GND (ground connection), net GND → BAT1 (3xAAA).- (negative side), R3.Pin 1, U1.Pin 15
+
+**BAT1 (3xAAA)**
+
+- - (negative side), net GND → DHT1.GND (ground connection), R3.Pin 1, U1.Pin 15
 - + (positive side), net Net 1 → SW1.P
 
 **SW1**
 
-- P, net Net 1 → BAT1.+ (positive side)
-- S, net 5 V → R2.Pin 0, U1.5V
+- O, net Net 4 → R2.Pin 0, U1.Pin 16
+- P, net Net 1 → BAT1 (3xAAA).+ (positive side)
 
 **R1**
 
-- Pin 0, net Net 3 → DHT1.DATA (data signal), U1.GPIO3
-- Pin 1, net Net 2 → DHT1.VDD (supply voltage), U1.GPIO4
+- Pin 0, net Net 2 → DHT1.Vcc (3.3 V - 5.5V DC), U1.Pin 14
+- Pin 1, net Net 3 → DHT1.Data (it goes directly connect to the digital signal and also it connects by a 1k ohm resistor with Vcc, It's something like this:
+
+Data-signal -> Digital Signal
+
+                   -> 1K ohm -> Vcc), U1.Pin 13
 
 **R2**
 
-- Pin 0, net 5 V → SW1.S, U1.5V
-- Pin 1, net Net 4 → R3.Pin 0, U1.GPIO1
+- Pin 0, net Net 4 → SW1.O, U1.Pin 16
+- Pin 1, net Net 5 → R3.Pin 0, U1.Pin 9
 
 **R3**
 
-- Pin 0, net Net 4 → R2.Pin 1, U1.GPIO1
-- Pin 1, net GND → BAT1.- (negative side), DHT1.GND (ground), U1.GND
+- Pin 0, net Net 5 → R2.Pin 1, U1.Pin 9
+- Pin 1, net GND → BAT1 (3xAAA).- (negative side), DHT1.GND (ground connection), U1.Pin 15
 
 ## Parts
 
@@ -100,7 +112,7 @@ Layout: 12 wires, 435 mm of wire, 4 crossings.
 |---|---|---|---|---|
 | 1 | 220 Ω Resistor | 10 kΩ |  | R1 |
 | 2 | 220 Ω Resistor | 100 kΩ |  | R2, R3 |
-| 1 | Battery | 4.5V |  | BAT1 |
-| 1 | DHT11 Humitidy and Temperature Sensor |  |  | DHT1 |
+| 1 | 4 x AAA Battery Mount |  |  | BAT1 (3xAAA) |
 | 1 | Esp32-c3 super mini |  |  | U1 |
+| 1 | Humidity and Temperature Sensor DHT11 |  |  | DHT1 |
 | 1 | SPST Switch |  |  | SW1 |

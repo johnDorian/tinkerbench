@@ -1,22 +1,22 @@
-// circuit.scad: generated from Fritzing sketch "esp32c3-dht11-sensor" v110. Do not edit:
+// circuit.scad: generated from Fritzing sketch "esp32c3-dht11-sensor" v49. Do not edit:
 // change the parts in the Fritzing workbench (set_enclosure) and run import_circuit again.
-// circuit_sketch = "esp32c3-dht11-sensor"; circuit_version = 110;
+// circuit_sketch = "esp32c3-dht11-sensor"; circuit_version = 49;
 // <ID>_openings entries: [kind, face, at_mm, hole_mm, protrudes_mm]. at_mm is the hole centre from the
 // face's lower-left corner seen from outside; hole_mm is the hole to cut; protrudes_mm is how far the
 // shell sticks out past the face (0 when flush). Append-only: a case reads the elements by index.
 
 circuit_wiring = "soldered";   // wiring: decided
 
-// ---- BAT1: 3 x AAA battery holder (power) ----
-BAT1_size = [48, 36, 14];   // x, y: catalogue, measure; z: catalogue, measure
-BAT1_openings = [];
-BAT1_outside = false;
+// ---- BAT1 (3xAAA): 3 x AAA battery holder (power) ----
+BAT1__3xAAA__size = [48, 36, 14];   // x, y: catalogue, measure; z: catalogue, measure
+BAT1__3xAAA__openings = [];
+BAT1__3xAAA__outside = false;
 
-module BAT1_body() {
-    cube(BAT1_size);
+module BAT1__3xAAA__body() {
+    cube(BAT1__3xAAA__size);
 }
 
-module BAT1_cutters(wall) {
+module BAT1__3xAAA__cutters(wall) {
     // no openings
 }
 
@@ -71,7 +71,7 @@ module U1_cutters(wall) {
 // Helpers selected by title. circuit_ref(title) shows a part as a background (%) shape;
 // circuit_clearance(title, gap) is the part's box grown by gap on every side.
 module circuit_ref(title) {
-    if (title == "BAT1") { % BAT1_body(); }
+    if (title == "BAT1 (3xAAA)") { % BAT1__3xAAA__body(); }
     else if (title == "DHT1") { % DHT1_body(); }
     else if (title == "SW1") { % SW1_body(); }
     else if (title == "U1") { % U1_body(); }
@@ -79,7 +79,7 @@ module circuit_ref(title) {
 }
 
 module circuit_clearance(title, gap) {
-    if (title == "BAT1") { translate([-gap, -gap, -gap]) cube([BAT1_size[0] + 2 * gap, BAT1_size[1] + 2 * gap, BAT1_size[2] + 2 * gap]); }
+    if (title == "BAT1 (3xAAA)") { translate([-gap, -gap, -gap]) cube([BAT1__3xAAA__size[0] + 2 * gap, BAT1__3xAAA__size[1] + 2 * gap, BAT1__3xAAA__size[2] + 2 * gap]); }
     else if (title == "DHT1") { translate([-gap, -gap, -gap]) cube([DHT1_size[0] + 2 * gap, DHT1_size[1] + 2 * gap, DHT1_size[2] + 2 * gap]); }
     else if (title == "SW1") { translate([-gap, -gap, -gap]) cube([SW1_size[0] + 2 * gap, SW1_size[1] + 2 * gap, SW1_size[2] + 2 * gap]); }
     else if (title == "U1") { translate([-gap, -gap, -gap]) cube([U1_size[0] + 2 * gap, U1_size[1] + 2 * gap, U1_size[2] + 2 * gap]); }

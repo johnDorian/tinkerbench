@@ -1,8 +1,8 @@
 {
-  "sketch_version": 110,
+  "sketch_version": 49,
   "wiring": "soldered",
   "objects": {
-    "BAT1": {
+    "BAT1 (3xAAA)": {
       "as": "holder-3xAAA"
     }
   }
